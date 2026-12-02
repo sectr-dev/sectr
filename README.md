@@ -29,9 +29,9 @@ while it waits on a person. Run it on Sectr Run or your own serverless, or
 self-host all of it: it's Apache-2.0.
 
 <p align="center">
-  <img alt="In a terminal, sectr init scaffolds a support agent and sectr dev starts it. In the dev chat UI the agent looks up an order, then asks to refund it, and the turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event. Back in the terminal, sectr deploy ships the agent and prints its live URL." src=".github/assets/demo.gif" width="100%">
+  <img alt="In a terminal, sectr init scaffolds a support agent and sectr dev starts it. In the dev chat UI, asked to refund a broken order, the agent looks the order up and calls the refund tool, and the turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event. Back in the terminal, sectr deploy ships the agent and prints its live URL." src=".github/assets/demo.gif" width="100%">
 </p>
-<p align="center"><sub><code>sectr init</code>, <code>sectr dev</code>, then <code>sectr deploy</code>. The refund needs a person's approval, so the turn suspends until someone approves, then resumes from the journal. Recorded on <code>gpt-4o-mini</code>, with the deploy's server-side build cut.</sub></p>
+<p align="center"><sub><code>sectr init</code>, <code>sectr dev</code>, then <code>sectr deploy</code>. The refund needs a person's approval, so the turn suspends until someone approves, then resumes from the journal. Recorded on <code>gpt-4o-mini</code>. Waits for installs and the model play 4× faster, and the deploy's server-side build is cut.</sub></p>
 
 ## Features
 
