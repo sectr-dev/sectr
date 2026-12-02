@@ -1,36 +1,151 @@
-# Sectr
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.png">
+    <img alt="Sectr" src=".github/assets/logo-light.png" width="300">
+  </picture>
+</p>
 
-Sectr stores, streams and resumes AI agent conversations. It's the missing
-database and coordinator between an AI agent's frontend and its compute: you
-deploy an agent with `sectr deploy` and get durable sessions, SSE streaming and
-human-in-the-loop approvals.
+<h3 align="center">Stores, streams and resumes AI agent conversations.</h3>
 
-- **Docs:** [docs.sectr.dev](https://docs.sectr.dev)
-- **Hosted:** [sectr.dev](https://sectr.dev)
+<p align="center">
+  <a href="https://docs.sectr.dev"><b>Docs</b></a> ·
+  <a href="https://sectr.dev"><b>Website</b></a> ·
+  <a href="https://sectr.dev/discord"><b>Discord</b></a> ·
+  <a href="#quick-start"><b>Try it without an account</b></a>
+</p>
 
-## Repo layout
+<p align="center">
+  <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/sectr-dev/sectr?style=flat-square&labelColor=18181b&color=f5a866"></a>
+  <a href="https://github.com/sectr-dev/sectr/tags"><img alt="Latest release" src="https://img.shields.io/github/v/tag/sectr-dev/sectr?sort=semver&label=release&style=flat-square&labelColor=18181b&color=f5a866"></a>
+  <a href="https://pypi.org/project/sectr/"><img alt="PyPI" src="https://img.shields.io/pypi/v/sectr?label=pypi&style=flat-square&labelColor=18181b&color=f5a866"></a>
+  <a href="https://sectr.dev/discord"><img alt="Discord" src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white&style=flat-square&labelColor=18181b"></a>
+</p>
 
+Sectr is the missing database and coordinator between an AI agent's frontend
+and its compute. Keep the agent you wrote with the OpenAI Agents SDK, LangGraph
+or Pydantic AI and add two lines of code. Sectr streams every token to your
+frontend, stores the whole conversation, and suspends and resumes your agent
+while it waits on a person. Run it on Sectr Run or your own serverless, or
+self-host all of it: it's Apache-2.0.
+
+<p align="center">
+  <img alt="A support agent in the sectr dev chat UI. It looks up an order, then asks to refund it. The turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event." src=".github/assets/demo.gif" width="100%">
+</p>
+<p align="center"><sub>A refund needs a person's approval, so the turn suspends. Once someone approves, it resumes from the journal. Recorded with <code>sectr dev</code>.</sub></p>
+
+## Features
+
+- **Streamed and stored.** Every token, tool call and approval streams to your
+  frontend and goes into one transcript, so a conversation survives a
+  reconnect, reloads exactly, and can be audited.
+- **Suspend and resume.** While your agent waits, Sectr scales its compute to
+  zero. It resumes the agent exactly from the transcript, seconds or days later.
+- **Approvals with no extra code.** Gate a tool the way your framework already
+  does, such as `needs_approval=True`, and the turn pauses until a person
+  decides.
+- **Bring your framework.** Adapters for the OpenAI Agents SDK, LangGraph and
+  Pydantic AI. Underneath, Sectr runs any container image that implements its
+  HTTP contract.
+- **Connect any frontend.** Every agent gets an AG-UI endpoint, so CopilotKit
+  and other AG-UI clients connect directly. There's a plain HTTP and SSE API
+  too.
+- **Your compute or ours.** Sectr Run, your own AWS Lambda, Google Cloud Run
+  or containers, or fully self-hosted, all behind the same API.
+
+## Quick start
+
+No account or model key needed. The CLI's dev server runs everything on your
+machine, chat UI included, and the starter agent uses a mock model until you
+give it a key.
+
+```sh
+curl -fsSL https://sectr.dev/install.sh | sh   # install the CLI
+sectr init my-agent && cd my-agent             # starter code
+sectr dev                                      # dev server, with a chat UI
 ```
-crates/         Rust workspace: sectr-common, sectr-server, sectr-worker, sectr-cli, sectr-conformance
-schema/         Cross-component contracts (JSON Schema, OpenAPI, SQL)
-sdk-python/     The `sectr` Python SDK
-js/             npm packages, including @sectr/copilotkit
-dashboard/      Next.js console: deployments, session inspector, approvals
-docs-site/      docs.sectr.dev
-examples/       Sample agents, which double as conformance fixtures
-docker/         Server and runner base images
-scripts/        Release and CI logic, driven by the justfile
+
+Already have an agent? These are the two lines Sectr adds:
+
+```python
+from agents import Agent, function_tool
+from sectr import AgentApp
+from sectr.adapters.openai_agents import openai_agents
+
+@function_tool(needs_approval=True)  # a person approves each refund
+async def refund(order_id: str) -> str: ...
+
+agent = Agent(name="support", instructions="...", tools=[refund])
+
+app = AgentApp(name="support")                # Sectr
+app.add_route("/chat", openai_agents(agent))  # Sectr
 ```
 
-To understand the system, start with
-[`schema/README.md`](./schema/README.md). [`RELEASING.md`](./RELEASING.md) covers
-checks and releases.
+When it works, `sectr deploy` ships it. [Your first agent](https://docs.sectr.dev/getting-started/first-agent/)
+walks through the whole project, and there are adapters for
+[LangGraph](https://docs.sectr.dev/getting-started/langgraph/) and
+[Pydantic AI](https://docs.sectr.dev/getting-started/pydantic-ai/) too.
 
-## Contributing
+## How it works
 
-Issues are welcome, but outside pull requests aren't being accepted for now. See
-[`CONTRIBUTING.md`](./CONTRIBUTING.md). To report a vulnerability, see
-[`SECURITY.md`](./SECURITY.md).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/how-it-works-dark.svg">
+    <img alt="Your frontend sends messages and approvals to Sectr and gets a live stream back over SSE and AG-UI. Inside Sectr, the journal stores each conversation and the coordinator runs turns. Sectr invokes your agent for each turn with the transcript, and your agent streams events back. Your agent runs on Sectr Run, AWS Lambda, Google Cloud Run or your own containers." src=".github/assets/how-it-works-light.svg" width="100%">
+  </picture>
+</p>
+
+- **Data.** Every message, tool call and approval goes into one transcript, the
+  journal. Your chat UI reads it live, and your agent resumes from it.
+- **Coordination.** Sectr decides when your agent runs. It invokes the agent
+  for each turn with the transcript, suspends it while a person decides, and
+  resumes it later. Your agent's compute holds no state, so you can run it
+  wherever you like.
+
+## Ways to run it
+
+Wherever your agent runs, it has the same API: the same sessions, journal,
+approvals and AG-UI endpoint.
+
+| How you run it | Where your agent's code runs | Where conversations are stored | What Sectr sees |
+| -- | -- | -- | -- |
+| [Hosted, on Sectr Run](https://docs.sectr.dev/getting-started/first-agent/) (the default) | Sectr's sandboxes, one per turn | Sectr | Your code, its secrets and every conversation |
+| [Hosted, on your own compute](https://docs.sectr.dev/guides/your-own-compute/) | Your AWS Lambda, Google Cloud Run or container platform | Sectr | Every conversation, but not your code, model keys or tool calls |
+| [Self-hosted](https://docs.sectr.dev/guides/self-hosting/) | Your machine, with Docker | Your Postgres | Nothing but anonymous telemetry, which you can turn off |
+
+To self-host, you need Docker with the Compose plugin:
+
+```sh
+git clone https://github.com/sectr-dev/sectr && cd sectr/selfhost
+./setup.sh && docker compose up -d
+```
+
+## How it compares
+
+- **LangGraph Platform** gives LangGraph agents a managed endpoint. Sectr runs
+  OpenAI Agents SDK, LangGraph and Pydantic AI agents behind one API, on the
+  compute you choose. Self-hosting LangGraph's platform needs an Enterprise
+  license; self-hosting Sectr is Apache-2.0.
+- **Temporal, Restate and Vercel Workflow** make you restructure your agent into
+  workflows and steps. What they make durable is the execution history, not the
+  conversation, so teams still store every conversation a second time for the
+  chat UI. With Sectr, your agent stays as you wrote it, and the conversation is
+  the one durable record.
+- **LangSmith and Langfuse** keep transcripts to look at afterwards. Sectr's
+  transcript is operational: it serves the chat UI, and the agent resumes from
+  it.
+
+There's more in the [FAQ](https://sectr.dev/#faq).
+
+## Pricing
+
+Hosted Sectr has a free tier, then it's usage-based. Self-hosting is free. See
+[pricing](https://sectr.dev/pricing/).
+
+## Status
+
+Sectr is in beta, and its APIs and docs will still change. Questions, bug
+reports and ideas are welcome in [Discord](https://sectr.dev/discord) or in
+[issues](https://github.com/sectr-dev/sectr/issues).
 
 ## License
 
@@ -41,3 +156,26 @@ license.
 
 The Sectr name and logo aren't licensed. If you distribute or host a modified
 copy, please give it a different name.
+
+## For contributors
+
+```
+crates/         Rust workspace: sectr-common, sectr-server, sectr-worker, sectr-cli, sectr-conformance
+schema/         Cross-component contracts (JSON Schema, OpenAPI, SQL)
+sdk-python/     The `sectr` Python SDK
+js/             npm packages, including @sectr/copilotkit
+dashboard/      Next.js console: deployments, session inspector, approvals
+docs-site/      docs.sectr.dev
+examples/       Sample agents, which double as conformance fixtures
+selfhost/       Docker Compose setup for running the whole stack yourself
+docker/         Server and runner base images
+scripts/        Release and CI logic, driven by the justfile
+```
+
+To understand the system, start with
+[`schema/README.md`](./schema/README.md). [`RELEASING.md`](./RELEASING.md) covers
+checks and releases.
+
+Issues are welcome, but outside pull requests aren't being accepted for now. See
+[`CONTRIBUTING.md`](./CONTRIBUTING.md). To report a vulnerability, see
+[`SECURITY.md`](./SECURITY.md).
