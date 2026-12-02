@@ -29,9 +29,9 @@ while it waits on a person. Run it on Sectr Run or your own serverless, or
 self-host all of it: it's Apache-2.0.
 
 <p align="center">
-  <img alt="A support agent in the sectr dev chat UI. It looks up an order, then asks to refund it. The turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event." src=".github/assets/demo.gif" width="100%">
+  <img alt="In a terminal, sectr init scaffolds a support agent and sectr dev starts it. In the dev chat UI the agent looks up an order, then asks to refund it, and the turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event. Back in the terminal, sectr deploy ships the agent and prints its live URL." src=".github/assets/demo.gif" width="100%">
 </p>
-<p align="center"><sub>A refund needs a person's approval, so the turn suspends. Once someone approves, it resumes from the journal. Recorded with <code>sectr dev</code>.</sub></p>
+<p align="center"><sub><code>sectr init</code>, <code>sectr dev</code>, then <code>sectr deploy</code>. The refund needs a person's approval, so the turn suspends until someone approves, then resumes from the journal. Recorded on <code>gpt-4o-mini</code>, with the deploy's server-side build cut.</sub></p>
 
 ## Features
 
@@ -64,26 +64,47 @@ sectr init my-agent && cd my-agent             # starter code
 sectr dev                                      # dev server, with a chat UI
 ```
 
-Already have an agent? These are the two lines Sectr adds:
+When it works, `sectr auth login` and `sectr deploy` ship it.
+[Your first agent](https://docs.sectr.dev/getting-started/first-agent/) walks
+through the whole project.
 
-```python
-from agents import Agent, function_tool
-from sectr import AgentApp
-from sectr.adapters.openai_agents import openai_agents
+Already have an agent? Sectr adds two lines and their imports, marked `+`
+below. The rest is ordinary OpenAI Agents SDK code, unchanged:
 
-@function_tool(needs_approval=True)  # a person approves each refund
-async def refund(order_id: str) -> str: ...
+```diff
+  from agents import Agent, function_tool
++ from sectr import AgentApp
++ from sectr.adapters.openai_agents import openai_agents
 
-agent = Agent(name="support", instructions="...", tools=[refund])
+  @function_tool(needs_approval=True)  # a person approves each refund
+  async def refund(order_id: str) -> str: ...
 
-app = AgentApp(name="support")                # Sectr
-app.add_route("/chat", openai_agents(agent))  # Sectr
+  agent = Agent(name="support", instructions="...", tools=[refund])
+
++ app = AgentApp(name="support")
++ app.add_route("/chat", openai_agents(agent))
 ```
 
-When it works, `sectr deploy` ships it. [Your first agent](https://docs.sectr.dev/getting-started/first-agent/)
-walks through the whole project, and there are adapters for
-[LangGraph](https://docs.sectr.dev/getting-started/langgraph/) and
-[Pydantic AI](https://docs.sectr.dev/getting-started/pydantic-ai/) too.
+## Agent frameworks
+
+| Framework | Language | Status | Sectr docs |
+| -- | -- | -- | -- |
+| [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) | Python | ✅ Supported | [Guide](https://docs.sectr.dev/getting-started/openai-agents/) |
+| [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) | Python | ✅ Supported, for ReAct-shaped graphs | [Guide](https://docs.sectr.dev/getting-started/langgraph/) |
+| [Pydantic AI](https://ai.pydantic.dev/) | Python | ✅ Supported | [Guide](https://docs.sectr.dev/getting-started/pydantic-ai/) |
+| No framework: your own agent loop | Python | ✅ Supported | [Reference](https://docs.sectr.dev/reference/sdk/no-framework/) |
+| [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) | Python | 🛠️ Planned | |
+| [Strands Agents](https://strandsagents.com/) | Python | 🛠️ Planned | |
+| [Google ADK](https://adk.dev/) | Python | 🛠️ Planned | |
+| [CrewAI](https://docs.crewai.com/) | Python | 🛠️ Planned | |
+| [Mastra](https://mastra.ai/docs) | TypeScript | 🛠️ Planned | |
+| [Vercel AI SDK](https://ai-sdk.dev/docs) | TypeScript | 🛠️ Planned | |
+
+Each adapter covers most, not all, of its framework.
+[Choosing a framework](https://docs.sectr.dev/guides/framework-adapters/) lists
+what each one supports. Want one that isn't here? Say so in
+[Discord](https://sectr.dev/discord) or open an
+[issue](https://github.com/sectr-dev/sectr/issues).
 
 ## How it works
 
@@ -156,26 +177,3 @@ license.
 
 The Sectr name and logo aren't licensed. If you distribute or host a modified
 copy, please give it a different name.
-
-## For contributors
-
-```
-crates/         Rust workspace: sectr-common, sectr-server, sectr-worker, sectr-cli, sectr-conformance
-schema/         Cross-component contracts (JSON Schema, OpenAPI, SQL)
-sdk-python/     The `sectr` Python SDK
-js/             npm packages, including @sectr/copilotkit
-dashboard/      Next.js console: deployments, session inspector, approvals
-docs-site/      docs.sectr.dev
-examples/       Sample agents, which double as conformance fixtures
-selfhost/       Docker Compose setup for running the whole stack yourself
-docker/         Server and runner base images
-scripts/        Release and CI logic, driven by the justfile
-```
-
-To understand the system, start with
-[`schema/README.md`](./schema/README.md). [`RELEASING.md`](./RELEASING.md) covers
-checks and releases.
-
-Issues are welcome, but outside pull requests aren't being accepted for now. See
-[`CONTRIBUTING.md`](./CONTRIBUTING.md). To report a vulnerability, see
-[`SECURITY.md`](./SECURITY.md).
