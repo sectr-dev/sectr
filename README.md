@@ -11,6 +11,7 @@
   <a href="https://docs.sectr.dev"><b>Docs</b></a> ·
   <a href="https://sectr.dev"><b>Website</b></a> ·
   <a href="https://sectr.dev/discord"><b>Discord</b></a> ·
+  <a href="https://www.youtube.com/watch?v=H-y3wynkKc0"><b>Walkthrough video</b></a> ·
   <a href="#quick-start"><b>Try it without an account</b></a>
 </p>
 
@@ -28,6 +29,10 @@ frontend, stores the whole conversation, and suspends and resumes your agent
 while it waits on a person. Run it on Sectr Run or your own serverless, or
 self-host all of it: it's Apache-2.0.
 
+> **Beta.** APIs and docs will still change. Questions and bug reports are
+> welcome in [Discord](https://sectr.dev/discord) or
+> [issues](https://github.com/sectr-dev/sectr/issues).
+
 <p align="center">
   <img alt="In a terminal, sectr init scaffolds a support agent and sectr dev starts it. In the dev chat UI, asked to refund a broken order, the agent looks the order up and calls the refund tool, and the turn pauses on 'Approval required'. After a click on Approve it resumes and finishes, while the journal on the right fills with every event. Back in the terminal, sectr deploy ships the agent and prints its live URL." src=".github/assets/demo.gif" width="100%">
 </p>
@@ -35,22 +40,12 @@ self-host all of it: it's Apache-2.0.
 
 ## Features
 
-- **Streamed and stored.** Every token, tool call and approval streams to your
-  frontend and goes into one transcript, so a conversation survives a
-  reconnect, reloads exactly, and can be audited.
-- **Suspend and resume.** While your agent waits, Sectr scales its compute to
-  zero. It resumes the agent exactly from the transcript, seconds or days later.
-- **Approvals with no extra code.** Gate a tool the way your framework already
-  does, such as `needs_approval=True`, and the turn pauses until a person
-  decides.
-- **Bring your framework.** Adapters for the OpenAI Agents SDK, LangGraph and
-  Pydantic AI. Underneath, Sectr runs any container image that implements its
-  HTTP contract.
-- **Connect any frontend.** Every agent gets an AG-UI endpoint, so CopilotKit
-  and other AG-UI clients connect directly. There's a plain HTTP and SSE API
-  too.
-- **Your compute or ours.** Sectr Run, your own AWS Lambda, Google Cloud Run
-  or containers, or fully self-hosted, all behind the same API.
+- **Streamed and stored:** your UI gets every token live, and the whole conversation is kept.
+- **Suspend and resume:** a waiting agent scales to zero, then resumes exactly, even days later.
+- **Built-in approvals:** gate a tool the way your framework does, and the turn waits for a person.
+- **Bring your framework:** the OpenAI Agents SDK, LangGraph and Pydantic AI, with more [planned](#agent-frameworks).
+- **Any frontend:** every agent gets an AG-UI endpoint for CopilotKit and others, plus HTTP and SSE.
+- **Your compute or ours:** Sectr Run, Lambda, Cloud Run or your containers, or self-host it all.
 
 ## Quick start
 
@@ -83,6 +78,16 @@ below. The rest is ordinary OpenAI Agents SDK code, unchanged:
 
 + app = AgentApp(name="support")
 + app.add_route("/chat", openai_agents(agent))
+```
+
+## Build with a coding agent
+
+Using Claude Code, Codex, Cursor or another coding agent? Give it the Sectr
+skill: the docs, packaged so your agent can look up the CLI, SDK and API while
+it works on your project.
+
+```sh
+npx skills add sectr-dev/skills   # this project; add -g for all your projects
 ```
 
 ## Agent frameworks
@@ -162,11 +167,22 @@ There's more in the [FAQ](https://sectr.dev/#faq).
 Hosted Sectr has a free tier, then it's usage-based. Self-hosting is free. See
 [pricing](https://sectr.dev/pricing/).
 
-## Status
+## Documentation
 
-Sectr is in beta, and its APIs and docs will still change. Questions, bug
-reports and ideas are welcome in [Discord](https://sectr.dev/discord) or in
-[issues](https://github.com/sectr-dev/sectr/issues).
+| Topic | Guide |
+| -- | -- |
+| Install the CLI and log in | [Setting up](https://docs.sectr.dev/getting-started/install/) |
+| A project from start to deploy | [Your first agent](https://docs.sectr.dev/getting-started/first-agent/) |
+| Run and debug an agent on your machine | [Local dev](https://docs.sectr.dev/guides/local-dev/) |
+| Gate tools and decide from your own app | [Approvals](https://docs.sectr.dev/guides/approvals/) |
+| CopilotKit or your own chat UI | [Connecting your frontend](https://docs.sectr.dev/getting-started/connecting-frontend/) |
+| Model keys and other secrets | [Secrets](https://docs.sectr.dev/guides/secrets/) |
+| Agents on Lambda, Cloud Run or containers | [Your own compute](https://docs.sectr.dev/guides/your-own-compute/) |
+| All of Sectr on your own servers | [Self-hosting](https://docs.sectr.dev/guides/self-hosting/) |
+| Sessions, streaming and approvals over HTTP | [API reference](https://docs.sectr.dev/reference/api/) |
+| `AgentApp`, adapters and tools | [SDK reference](https://docs.sectr.dev/reference/sdk/) |
+| Every command | [CLI reference](https://docs.sectr.dev/reference/cli/) |
+| What usage data is sent, and how to turn it off | [Telemetry](https://docs.sectr.dev/reference/telemetry/) |
 
 ## License
 
