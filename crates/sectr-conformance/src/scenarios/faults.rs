@@ -35,9 +35,7 @@ pub fn scenario() -> Scenario {
     cases: vec![
       CaseDef::new("status_500", case!(status_500)),
       CaseDef::new("status_429", case!(status_429)),
-      // LiteLLM ends the stream quietly on a reset too.
-      CaseDef::new("reset", case!(reset))
-        .known_failure((Adapter::OpenAiAgents, Endpoint::Anthropic), CUT_OFF_STREAM),
+      CaseDef::new("reset", case!(reset)),
       // Journaled as a complete answer: no ERROR, the message closed.
       CaseDef::new("truncated", case!(truncated))
         // openai-agents' Responses model fails a stream with no
