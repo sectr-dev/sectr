@@ -116,6 +116,24 @@ precise compatibility for each. Want one that isn't here? Say so in
 [Discord](https://sectr.dev/discord) or open an
 [issue](https://github.com/sectr-dev/sectr/issues).
 
+## Ways to run it
+
+Wherever your agent runs, it has the same API: the same sessions, journal,
+approvals and AG-UI endpoint.
+
+| How you run it                                                                           | Where your agent's code runs                            | Where conversations are stored |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------ |
+| [Cloud, on Sectr Run](https://docs.sectr.dev/getting-started/first-agent/) (the default) | Sectr's sandboxes, one per turn                         | Sectr                          |
+| [Cloud, on your own compute](https://docs.sectr.dev/guides/your-own-compute/)            | Your AWS Lambda, Google Cloud Run or container platform | Sectr                          |
+| [Self-hosted](https://docs.sectr.dev/guides/self-hosting/)                               | Your machine, with Docker                               | Your Postgres                  |
+
+To self-host, you need Docker with the Compose plugin:
+
+```sh
+git clone https://github.com/sectr-dev/sectr && cd sectr/selfhost
+./setup.sh && docker compose up -d
+```
+
 ## How it works
 
 <p align="center">
@@ -147,24 +165,6 @@ as one service:
 | Debugging                 | Logs from each of those systems, stitched together                                   | One timeline per session, every event in order                                 |
 | Deploying                 | Each of the above, deployed and scaled                                               | `sectr deploy`, or your own Lambda, Cloud Run or containers                    |
 
-## Ways to run it
-
-Wherever your agent runs, it has the same API: the same sessions, journal,
-approvals and AG-UI endpoint.
-
-| How you run it                                                                           | Where your agent's code runs                            | Where conversations are stored |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------ |
-| [Cloud, on Sectr Run](https://docs.sectr.dev/getting-started/first-agent/) (the default) | Sectr's sandboxes, one per turn                         | Sectr                          |
-| [Cloud, on your own compute](https://docs.sectr.dev/guides/your-own-compute/)            | Your AWS Lambda, Google Cloud Run or container platform | Sectr                          |
-| [Self-hosted](https://docs.sectr.dev/guides/self-hosting/)                               | Your machine, with Docker                               | Your Postgres                  |
-
-To self-host, you need Docker with the Compose plugin:
-
-```sh
-git clone https://github.com/sectr-dev/sectr && cd sectr/selfhost
-./setup.sh && docker compose up -d
-```
-
 ## How it compares
 
 - **Managed agent platforms** each tie you to one framework or one cloud.
@@ -186,11 +186,6 @@ git clone https://github.com/sectr-dev/sectr && cd sectr/selfhost
 
 There's more in the [FAQ](https://sectr.dev/#faq).
 
-## Pricing
-
-Cloud Sectr has a free tier, then it's usage-based. Self-hosting is free. See
-[pricing](https://sectr.dev/pricing/).
-
 ## Documentation
 
 | Topic                                           | Guide                                                                                   |
@@ -207,6 +202,11 @@ Cloud Sectr has a free tier, then it's usage-based. Self-hosting is free. See
 | `AgentApp`, adapters and tools                  | [SDK reference](https://docs.sectr.dev/reference/sdk/)                                  |
 | Every command                                   | [CLI reference](https://docs.sectr.dev/reference/cli/)                                  |
 | What usage data is sent, and how to turn it off | [Telemetry](https://docs.sectr.dev/reference/telemetry/)                                |
+
+## Pricing
+
+Cloud Sectr has a free tier, then it's usage-based. Self-hosting is free. See
+[pricing](https://sectr.dev/pricing/).
 
 ## License
 
