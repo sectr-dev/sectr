@@ -28,7 +28,7 @@ or Pydantic AI and add two lines of code. Sectr streams every token to your
 frontend, stores the whole conversation, and durably suspends and resumes your
 agent when it needs to wait.
 Run it on Sectr Run or your own serverless compute, or
-self-host the whole stack - it's open source Apache-2.0.
+self-host the whole stack (Apache-2.0).
 
 Every agent you write gets the same APIs, durability, observability and debugging, whatever its framework or compute. Managed agents, but with freedom.
 
@@ -122,8 +122,8 @@ precise compatibility for each. Want one that isn't here? Say so in
 
 Choose where your agent runs and where its conversations are stored. Whichever
 you choose, your frontend talks to the same API: the same sessions, journal,
-approvals and AG-UI endpoint. Moving between them changes nothing for the code
-that calls it.
+approvals and AG-UI endpoint. Multi-cloud and multi-framework, without your
+frontend ever knowing.
 
 | How you run it                                                                           | Where your agent's code runs                            | Where conversations are stored |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------ |
