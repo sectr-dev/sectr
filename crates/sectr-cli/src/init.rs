@@ -593,12 +593,14 @@ fn discord_line(color: bool) -> String {
   use crossterm::style::Stylize;
   if color {
     format!(
-      "Questions or feedback? {} {}",
+      "Questions, feedback, or want help porting your agent? {} {}",
       "Join the Sectr Discord:".magenta().bold(),
       DISCORD_URL.cyan().underlined()
     )
   } else {
-    format!("Questions or feedback? Join the Sectr Discord: {DISCORD_URL}")
+    format!(
+      "Questions, feedback, or want help porting your agent? Join the Sectr Discord: {DISCORD_URL}"
+    )
   }
 }
 
@@ -1113,12 +1115,12 @@ mod tests {
   fn the_discord_line_is_plain_text_off_a_terminal() {
     assert_eq!(
       discord_line(false),
-      "Questions or feedback? Join the Sectr Discord: https://sectr.dev/discord"
+      "Questions, feedback, or want help porting your agent? Join the Sectr Discord: https://sectr.dev/discord"
     );
     let colored = discord_line(true);
     assert!(colored.contains(DISCORD_URL), "{colored:?}");
     assert!(
-      colored.starts_with("Questions or feedback? "),
+      colored.starts_with("Questions, feedback, or want help porting your agent? "),
       "{colored:?}"
     );
   }
