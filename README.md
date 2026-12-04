@@ -111,15 +111,19 @@ npx skills add sectr-dev/skills   # this project; add -g for all your projects
 | [Mastra](https://mastra.ai/docs)                                       | TypeScript | 🛠️ Planned                            |                                                                 |
 | [Vercel AI SDK](https://ai-sdk.dev/docs)                               | TypeScript | 🛠️ Planned                            |                                                                 |
 
+Whichever framework you use, your frontend sees the same API.
+
 [Choosing a framework](https://docs.sectr.dev/guides/framework-adapters/) lists
 precise compatibility for each. Want one that isn't here? Say so in
 [Discord](https://sectr.dev/discord) or open an
 [issue](https://github.com/sectr-dev/sectr/issues).
 
-## Ways to run it
+## Deployment topologies
 
-Wherever your agent runs, it has the same API: the same sessions, journal,
-approvals and AG-UI endpoint.
+Choose where your agent runs and where its conversations are stored. Whichever
+you choose, your frontend talks to the same API: the same sessions, journal,
+approvals and AG-UI endpoint. Moving between them changes nothing for the code
+that calls it.
 
 | How you run it                                                                           | Where your agent's code runs                            | Where conversations are stored |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------ |
