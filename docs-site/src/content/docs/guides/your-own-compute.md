@@ -1,6 +1,6 @@
 ---
-title: Agents on your own compute
-description: Run your agent's code on your own AWS Lambda, Google Cloud Run or container platform, while Sectr keeps its sessions, journal and approvals.
+title: Run AI agents on AWS Lambda, Cloud Run or containers
+description: Deploy your AI agent to your own AWS Lambda, Google Cloud Run or container platform, while Sectr keeps its sessions, journal and approvals.
 ---
 
 Sectr coordinates your agent's turns on whatever compute runs them. By default, `sectr deploy` ships your agent to Sectr Run, which builds it and runs each turn in a sandbox. You can run it on your own compute instead: AWS Lambda, Google Cloud Run, or any container platform that serves HTTPS. Your code, your model keys and your tool calls then stay in your own cloud account.

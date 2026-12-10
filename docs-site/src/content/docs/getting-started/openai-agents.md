@@ -1,12 +1,12 @@
 ---
-title: Using the OpenAI Agents SDK
-description: Serve an OpenAI Agents SDK agent on Sectr — streaming, native tool approvals and durable sessions, with the agent unchanged.
+title: Deploy an OpenAI Agents SDK agent
+description: Deploy an OpenAI Agents SDK agent with streaming, durable sessions and human-in-the-loop tool approvals, with the agent code unchanged.
 ---
 
-Sectr runs [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
-agents as ordinary SDK code, served by Sectr. Sectr journals every
-turn, streams it to your frontend, and pauses for approval when a gated tool
-is called.
+Sectr deploys [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/)
+agents as ordinary SDK code. Sectr keeps each session in its journal,
+streams every turn to your frontend, and pauses for human approval when a
+gated tool is called.
 
 This page walks through the support agent that `sectr init` scaffolds on the
 OpenAI Agents SDK. You can run it right away:

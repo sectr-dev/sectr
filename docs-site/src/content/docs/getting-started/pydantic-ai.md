@@ -1,12 +1,11 @@
 ---
-title: Using Pydantic AI
-description: Serve a Pydantic AI agent on Sectr — streaming, native tool approvals and durable sessions, resumed from the journal alone.
+title: Deploy a Pydantic AI agent
+description: Deploy a Pydantic AI agent with streaming, durable sessions and human-in-the-loop tool approvals, resumed from Sectr's journal alone.
 ---
 
-Sectr runs [Pydantic AI](https://ai.pydantic.dev/) agents the same way it runs
-OpenAI Agents SDK and LangGraph ones: your agent is ordinary `pydantic_ai.Agent`
-code, served by Sectr. Sectr journals every turn, streams it to your
-frontend, and pauses for approval when a gated tool is called.
+Sectr deploys [Pydantic AI](https://ai.pydantic.dev/) agents as ordinary
+`pydantic_ai.Agent` code. Sectr journals every turn, streams it to your
+frontend, and pauses for human approval when a gated tool is called.
 
 This page walks through the support agent that `sectr init` scaffolds on
 Pydantic AI. For the parts of a project that don't depend on the framework
