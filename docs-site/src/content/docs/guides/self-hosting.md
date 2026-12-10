@@ -1,6 +1,6 @@
 ---
-title: Self-hosting Sectr
-description: Run all of Sectr on your own machine, with the journal, secrets, runners and builds all staying there.
+title: Self-host your AI agent backend with Docker Compose
+description: Run all of Sectr, the open-source AI agent backend, on your own server with Docker Compose and Postgres. The journal, secrets, builds and agent runners all stay there.
 ---
 
 You can run all of Sectr yourself: the server, the dashboard, the journal and your secrets. Builds and agent runners stay on your machine too. It's one Docker Compose stack, with Postgres included.

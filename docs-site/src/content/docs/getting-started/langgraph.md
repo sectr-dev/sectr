@@ -1,12 +1,12 @@
 ---
-title: Using LangGraph
-description: Serve a LangGraph agent on Sectr — streaming, approvals and durable sessions for your graph, with no checkpointer to run.
+title: Deploy a LangGraph agent without LangSmith
+description: Deploy a LangGraph agent with streaming, durable sessions and human-in-the-loop approvals, without LangSmith and with no checkpointer to run.
 ---
 
-Sectr runs [LangGraph](https://langchain-ai.github.io/langgraph/) agents the
-same way it runs OpenAI Agents SDK ones: your graph is ordinary LangGraph
-code, served by Sectr. Sectr journals every turn, streams it to your
-frontend, and pauses for approval when a gated tool is called.
+Sectr deploys [LangGraph](https://langchain-ai.github.io/langgraph/) agents
+without LangSmith: your graph is ordinary LangGraph code, served by Sectr.
+Sectr journals every turn, streams it to your frontend, and pauses for human
+approval when a gated tool is called, with no checkpointer to run.
 
 This page walks through the support agent that `sectr init` scaffolds on
 LangGraph. For the parts of a project that don't depend on the framework (the

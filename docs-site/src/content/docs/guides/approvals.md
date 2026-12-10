@@ -1,6 +1,6 @@
 ---
-title: Approvals (human in the loop)
-description: Gate dangerous tools behind explicit approval decisions — locally and via API.
+title: Human approval for AI agent tool calls
+description: Human-in-the-loop approvals for AI agents. A gated tool call suspends the turn until someone approves or denies it, locally or through the API.
 ---
 
 Some actions shouldn't run unattended: issuing refunds, sending emails,
