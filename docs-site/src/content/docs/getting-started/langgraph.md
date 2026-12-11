@@ -8,6 +8,10 @@ without LangSmith: your graph is ordinary LangGraph code, served by Sectr.
 Sectr journals every turn, streams it to your frontend, and pauses for human
 approval when a gated tool is called, with no checkpointer to run.
 
+:::tip[Coming from LangSmith Deployment?]
+See [how Sectr compares to LangSmith Deployment](https://sectr.dev/compare/langsmith-deployment/), and which kinds of graph move over as they are.
+:::
+
 This page walks through the support agent that `sectr init` scaffolds on
 LangGraph. For the parts of a project that don't depend on the framework (the
 manifest, secrets, running and deploying), see
