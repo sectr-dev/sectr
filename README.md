@@ -171,9 +171,11 @@ as one service:
 
 ## How it compares
 
-- **Managed agent platforms** each tie you to one framework or one cloud.
-  LangGraph Platform runs only LangGraph agents, and self-hosting it needs an
-  Enterprise license. AWS Bedrock AgentCore runs any framework, but only on AWS,
+- **Managed agent platforms** each favor one framework or tie you to one cloud.
+  LangSmith Deployment (formerly LangGraph Platform) is built around LangGraph:
+  other frameworks run wrapped as one task per turn, with coarser durability,
+  and self-hosting it needs an Enterprise plan or a license key
+  ([full comparison](https://sectr.dev/compare/langsmith-deployment/)). AWS Bedrock AgentCore runs any framework, but only on AWS,
   and doesn't checkpoint or resume a paused agent. Google's Vertex AI Agent
   Engine runs only on Google Cloud, and keeps each framework's state in that
   framework's own format. Cloudflare's Agents SDK is TypeScript, on Cloudflare.
