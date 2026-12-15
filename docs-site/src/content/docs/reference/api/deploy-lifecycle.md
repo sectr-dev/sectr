@@ -64,8 +64,13 @@ Full schema: [`GET /apps/{appId}/deployments`](/reference/api-spec/#api-1/GET/ap
 ## Activation and rollback
 
 The newest **successful** deployment is automatically current — every new
-session pins to it. Existing sessions keep the deployment they started on
-(an in-flight conversation is never interrupted by a deploy).
+session pins to it. On Sectr Run, existing sessions keep the deployment they
+started on (an in-flight conversation is never interrupted by a deploy).
+
+On [your own compute](/guides/your-own-compute/), Sectr has only your
+endpoint's URL to call. Once you ship a new version there, every session's
+next turn runs the new code, including sessions that started earlier and
+sessions waiting on an approval.
 
 To promote an older build (rollback) or re-activate any resolved one:
 
