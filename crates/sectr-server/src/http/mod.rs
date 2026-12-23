@@ -88,11 +88,17 @@ pub fn router(state: AppState) -> Router {
 
   // Anonymous routes: /healthz, the sidecar ingest WS (its own token
   // class, verified in the upgrade handler — see crate::ingest), and
-  // Clerk session JWT → dashboard-session platform key exchange.
+  // Clerk session JWT → dashboard-session platform key exchange, and
+  // connector deliveries (the source's signature is the credential — see
+  // crate::connectors).
   let anon: Router<AppState> = Router::new()
     .route("/healthz", get(health::healthz))
     .route("/readyz", get(health::readyz))
     .route("/ingest", get(ingest::ingest_ws))
+    .route(
+      "/connectors/{source}/{app_id}",
+      post(crate::connectors::deliver),
+    )
     .merge(crate::clerk::clerk_router())
     .merge(crate::cli_login::cli_login_router());
 

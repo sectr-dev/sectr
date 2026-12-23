@@ -123,7 +123,11 @@ pub(super) async fn register_endpoint(
     Ok(probe) => probe,
     Err(e) => return unprocessable(e),
   };
-  let (app, version) = match prepare_deploy(&state, org_id, &parsed).await {
+  let super::Prepared {
+    app,
+    version,
+    connectors,
+  } = match prepare_deploy(&state, org_id, &parsed).await {
     Ok(prepared) => prepared,
     Err(e) => {
       tracing::warn!(error = %e, "endpoint deployment rejected");
@@ -168,6 +172,7 @@ pub(super) async fn register_endpoint(
     Json(Registered {
       deployment: dto,
       warnings,
+      connectors: connectors.iter().map(Into::into).collect(),
     }),
   )
     .into_response()
@@ -181,6 +186,8 @@ struct Registered {
   deployment: super::DeploymentDto,
   #[serde(skip_serializing_if = "Vec::is_empty")]
   warnings: Vec<String>,
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  connectors: Vec<crate::connectors::SetupDto>,
 }
 
 /// The background half: resolve the `building` row to `active` or

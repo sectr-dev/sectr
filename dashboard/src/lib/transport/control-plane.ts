@@ -17,7 +17,7 @@
   generated too.
 */
 
-import type { App, Deployment, WakeSummary } from "../types";
+import type { App, Connector, Deployment, WakeSummary } from "../types";
 import { fetchWithAuthRetry } from "./auth-refresh";
 import {
   ApiError,
@@ -151,6 +151,7 @@ interface AppSummaryDto {
 
 interface AppDetailDto extends AppSummaryDto {
   deployments: DeploymentDto[];
+  connectors?: Connector[];
 }
 
 // registry status enum (data-model.sql — source of truth)
@@ -162,7 +163,7 @@ function toDeployment(d: DeploymentDto): Deployment {
   return { ...d, error: d.error ?? undefined, status };
 }
 
-function toApp(s: AppSummaryDto, deployments?: DeploymentDto[]): App {
+function toApp(s: AppSummaryDto, deployments?: DeploymentDto[], connectors?: Connector[]): App {
   const history = (deployments ?? (s.latest_deployment ? [s.latest_deployment] : [])).map(toDeployment);
   const latest = s.latest_deployment ? toDeployment(s.latest_deployment) : null;
   return {
@@ -192,6 +193,7 @@ function toApp(s: AppSummaryDto, deployments?: DeploymentDto[]): App {
       active: false,
     },
     deployments: history,
+    ...(connectors ? { connectors } : {}),
   };
 }
 
@@ -256,7 +258,7 @@ export function createProdControlPlane(): ControlPlaneApi {
     async getApp(appId: string): Promise<App | undefined> {
       try {
         const detail = await request<AppDetailDto>("GET", `/apps/${appId}`);
-        return toApp(detail, detail.deployments);
+        return toApp(detail, detail.deployments, detail.connectors);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return undefined;
         throw e;

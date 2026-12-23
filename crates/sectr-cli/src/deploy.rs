@@ -281,10 +281,38 @@ async fn deploy_managed(
       serde_json::to_string_pretty(&body)?
     );
   }
-  track(target, &body, None, timeout, &mut |line| {
-    eprintln!("{line}")
-  })
-  .await
+  let mut say = |line: String| eprintln!("{line}");
+  report_connectors(&body, &mut say);
+  track(target, &body, None, timeout, &mut say).await
+}
+
+/// The deploy answer's `connectors`: how each connector's setup went.
+fn report_connectors(body: &serde_json::Value, say: Say<'_>) {
+  for connector in body
+    .get("connectors")
+    .and_then(|c| c.as_array())
+    .into_iter()
+    .flatten()
+  {
+    let field = |name: &str| {
+      connector
+        .get(name)
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+    };
+    match field("status") {
+      "ready" => say(format!(
+        "connector {}: ready ({})",
+        field("name"),
+        field("detail")
+      )),
+      _ => say(format!(
+        "⚠ connector {}: {}",
+        field("name"),
+        field("detail")
+      )),
+    }
+  }
 }
 
 /// Where a deploy's progress lines go: stderr, or a test's list.
@@ -345,6 +373,7 @@ pub(crate) async fn deploy_endpoint(
       Some(crate::endpoint::warning_hint(endpoint_url)),
     ));
   }
+  report_connectors(&body, say);
   track(target, &body, Some(endpoint_url), timeout, say).await
 }
 
@@ -709,6 +738,26 @@ mod tests {
   }
 
   const SECTR_TOML: &str = "name = \"support-agent\"\n[deploy]\nendpoint = \"x\"\n";
+
+  #[test]
+  fn connector_setup_is_reported() {
+    let body = serde_json::json!({"connectors": [
+      {"name": "new-issues", "status": "ready", "detail": "Composio trigger ti_1"},
+      {"name": "mail", "status": "error", "detail": "set the app secret COMPOSIO_API_KEY"},
+    ]});
+    let mut lines = Vec::new();
+    report_connectors(&body, &mut |line| lines.push(line));
+    assert_eq!(
+      lines,
+      [
+        "connector new-issues: ready (Composio trigger ti_1)",
+        "⚠ connector mail: set the app secret COMPOSIO_API_KEY",
+      ]
+    );
+    let mut none = Vec::new();
+    report_connectors(&serde_json::json!({}), &mut |line| none.push(line));
+    assert!(none.is_empty());
+  }
 
   fn accepted(warnings: &[&str]) -> (u16, String) {
     let mut body = serde_json::json!({

@@ -296,6 +296,9 @@ pub struct DeployManifest {
   pub app_name: String,
   pub entry: String,
   pub approval_tools: Vec<String>,
+  /// `[[connectors]]`: outside services that start sessions (see
+  /// [`crate::connectors`]).
+  pub connectors: Vec<crate::connectors::ConnectorSpec>,
 }
 
 fn parse_sectr_toml(text: &str) -> Result<DeployManifest, String> {
@@ -327,10 +330,12 @@ fn parse_sectr_toml(text: &str) -> Result<DeployManifest, String> {
         .collect()
     })
     .unwrap_or_default();
+  let connectors = crate::connectors::parse(&value)?;
   Ok(DeployManifest {
     app_name,
     entry,
     approval_tools,
+    connectors,
   })
 }
 
@@ -357,7 +362,7 @@ async fn prepare_deploy(
   state: &AppState,
   org_id: Uuid,
   parsed: &DeployManifest,
-) -> Result<(sectr_common::registry::App, i64), String> {
+) -> Result<Prepared, String> {
   let registry = state.registry();
   let slug = slugify(&parsed.app_name);
   let reg_err = |e: sectr_common::registry::RegistryError| e.to_string();
@@ -398,7 +403,32 @@ async fn prepare_deploy(
     .max()
     .unwrap_or(0)
     + 1;
-  Ok((app, version))
+
+  // Connectors: set up now, so the deploy's answer says how each went. A
+  // failed setup is the connector's state, not a failed deploy.
+  let connectors = crate::connectors::set_up(state, &app, &parsed.connectors).await;
+  Ok(Prepared {
+    app,
+    version,
+    connectors,
+  })
+}
+
+/// What [`prepare_deploy`] settles: the app, the next version, and the
+/// connectors' setup.
+struct Prepared {
+  app: sectr_common::registry::App,
+  version: i64,
+  connectors: Vec<sectr_common::registry::ConnectorState>,
+}
+
+/// A deploy's `202`: the deployment, and how its connectors' setup went.
+#[derive(Serialize)]
+pub(crate) struct Accepted {
+  #[serde(flatten)]
+  pub(crate) deployment: DeploymentDto,
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub(crate) connectors: Vec<crate::connectors::SetupDto>,
 }
 
 async fn deploy(
@@ -406,10 +436,14 @@ async fn deploy(
   org_id: Uuid,
   parsed: &DeployManifest,
   tarball: Vec<u8>,
-) -> Result<DeploymentDto, String> {
+) -> Result<Accepted, String> {
   let registry = state.registry();
   let reg_err = |e: sectr_common::registry::RegistryError| e.to_string();
-  let (app, version) = prepare_deploy(state, org_id, parsed).await?;
+  let Prepared {
+    app,
+    version,
+    connectors,
+  } = prepare_deploy(state, org_id, parsed).await?;
 
   // Tarball → artifact store (the URI rides the row).
   let key = format!("{}/{}/{}.tar.gz", org_id, app.id, version);
@@ -463,7 +497,10 @@ async fn deploy(
 
   // The row is `building`, never the app's active deployment — active
   // flags only flip in the background task on success.
-  deployment_dto(deployment, registry.as_ref()).await
+  Ok(Accepted {
+    deployment: deployment_dto(deployment, registry.as_ref()).await?,
+    connectors: connectors.iter().map(Into::into).collect(),
+  })
 }
 
 /// Background build task: resolves the `building` row to `active` (build
@@ -682,6 +719,7 @@ fn compose_manifest(
       workdir: "/app",
     },
     approval_tools: &parsed.approval_tools,
+    connectors: &parsed.connectors,
   };
   serde_json::to_value(manifest).expect("the manifest serializes")
 }
@@ -698,6 +736,8 @@ struct DeploymentManifest<'a> {
   env: Value,
   runner: RunnerManifest<'a>,
   approval_tools: &'a [String],
+  #[serde(skip_serializing_if = "<[_]>::is_empty")]
+  connectors: &'a [crate::connectors::ConnectorSpec],
 }
 
 /// The manifest's `runner`: how the dispatcher starts the agent.
@@ -866,6 +906,14 @@ mod tests {
     store: &PgStore,
     analytics: Arc<crate::analytics::Analytics>,
   ) -> AppState {
+    test_state_full(store, analytics, test_config()).await
+  }
+
+  async fn test_state_full(
+    store: &PgStore,
+    analytics: Arc<crate::analytics::Analytics>,
+    config: ServerConfig,
+  ) -> AppState {
     let registry: Arc<dyn Registry> = Arc::new(store.registry());
     let journal: Arc<dyn sectr_common::journal::Journal> = Arc::new(store.journal());
     let service = Arc::new(ProdSessionService::new(
@@ -879,7 +927,6 @@ mod tests {
       journal.clone(),
       chrono::Duration::seconds(30),
     );
-    let config = test_config();
     AppState::new(
       registry.clone(),
       journal,
@@ -903,6 +950,7 @@ mod tests {
   fn test_config() -> ServerConfig {
     ServerConfig {
       endpoints: Default::default(),
+      connectors: Default::default(),
       pg_url: "postgres://unused".into(),
       bind_addr: "127.0.0.1:0".parse().unwrap(),
       secrets_master_key: None,
@@ -982,12 +1030,14 @@ mod tests {
       app_name: "poll-app".into(),
       entry: "agent:agent".into(),
       approval_tools: vec![],
+      connectors: vec![],
     };
     // Tarball bytes are irrelevant: the build fails at the base-image
     // check, before the artifact is ever unpacked.
     let dto = deploy(&state, org.id, &parsed, b"fake-tarball".to_vec())
       .await
-      .expect("upload path must succeed synchronously");
+      .expect("upload path must succeed synchronously")
+      .deployment;
 
     // 202 semantics: the row exists in `building`, not yet routed.
     assert_eq!(dto.status, DeploymentStatus::Building);
@@ -1051,6 +1101,7 @@ mod tests {
       app_name: "policy-app".into(),
       entry: "agent:agent".into(),
       approval_tools: vec![],
+      connectors: vec![],
     };
     let Err(err) = deploy(&state, org.id, &parsed, b"fake-tarball".to_vec()).await else {
       panic!("the secret must be refused");
@@ -1111,6 +1162,7 @@ mod tests {
       app_name: "app".into(),
       entry: "agent:agent".into(),
       approval_tools: vec![],
+      connectors: vec![],
     };
     run_build(state.clone(), deployment.clone(), parsed).await;
     let captures = crate::analytics::testutil::wait_for_captures(&captured, 1).await;
@@ -1567,5 +1619,376 @@ mod tests {
       (summary["turns"].clone(), summary["failed"].clone()),
       (json!(1), json!(0))
     );
+  }
+
+  type Seen = Arc<std::sync::Mutex<Vec<(String, Value)>>>;
+
+  /// A fake of the sources' APIs: Composio's webhook subscriptions and
+  /// trigger upserts, and AgentMail's webhooks. Returns its base URL and the
+  /// requests it saw.
+  async fn fake_sources() -> (String, Seen) {
+    use axum::extract::{Path as P, State as S};
+    let seen: Seen = Arc::default();
+    let router = axum::Router::new()
+      .route(
+        "/api/v3.1/webhook_subscriptions",
+        axum::routing::get(|| async { Json(json!({"items": [], "total_pages": 1, "current_page": 1, "total_items": 0})) })
+          .post(|S(seen): S<Seen>, Json(body): Json<Value>| async move {
+            seen.lock().unwrap().push(("composio subscribe".into(), body.clone()));
+            Json(json!({"id": "ws_1", "webhook_url": body["webhook_url"], "secret": "composio-secret",
+                        "version": "V3", "enabled_events": body["enabled_events"],
+                        "created_at": "", "updated_at": ""}))
+          }),
+      )
+      .route(
+        "/api/v3.1/trigger_instances/{slug}/upsert",
+        post(|S(seen): S<Seen>, P(slug): P<String>, Json(body): Json<Value>| async move {
+          seen.lock().unwrap().push((slug, body));
+          Json(json!({"trigger_id": "ti_1", "type": "webhook", "fallback_reason": null, "polling_interval": null}))
+        }),
+      )
+      .route(
+        "/v0/webhooks",
+        axum::routing::get(|| async { Json(json!({"count": 0, "webhooks": []})) }).post(
+          |S(seen): S<Seen>, Json(body): Json<Value>| async move {
+            seen.lock().unwrap().push(("agentmail webhook".into(), body.clone()));
+            Json(json!({"webhook_id": "ep_1", "url": body["url"], "secret": AGENTMAIL_SECRET,
+                        "enabled": true, "created_at": "", "updated_at": ""}))
+          },
+        ),
+      )
+      .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), seen)
+  }
+
+  /// The fake AgentMail webhook's secret: `whsec_` + base64 of
+  /// `agentmail-key`.
+  const AGENTMAIL_SECRET: &str = "whsec_YWdlbnRtYWlsLWtleQ==";
+
+  fn delivery(
+    app_id: Uuid,
+    source: &str,
+    headers: Vec<(String, String)>,
+    body: String,
+  ) -> axum::http::Request<Body> {
+    let mut request = axum::http::Request::builder()
+      .method("POST")
+      .uri(format!("/connectors/{source}/{app_id}"))
+      .header("content-type", "application/json");
+    for (name, value) in headers {
+      request = request.header(name, value);
+    }
+    request.body(Body::from(body)).unwrap()
+  }
+
+  /// A Composio delivery for trigger `ti_1`.
+  fn composio_delivery(
+    app_id: Uuid,
+    id: &str,
+    data: Value,
+    secret: &str,
+  ) -> axum::http::Request<Body> {
+    let body = json!({
+      "id": id, "timestamp": "2026-12-22T00:00:00Z", "type": "composio.trigger.message",
+      "metadata": {"log_id": "log", "trigger_slug": "GITHUB_ISSUE_ADDED_EVENT", "trigger_id": "ti_1",
+                   "connected_account_id": "ca_1", "auth_config_id": "ac_1", "user_id": "user-1"},
+      "data": data,
+    })
+    .to_string();
+    let headers = crate::connectors::signature::sign(
+      "webhook",
+      id,
+      Utc::now().timestamp(),
+      body.as_bytes(),
+      secret.as_bytes(),
+    );
+    delivery(app_id, "composio", headers, body)
+  }
+
+  /// An AgentMail `message.received` at an inbox, signed Svix's way.
+  fn mail_delivery(app_id: Uuid, event_id: &str, from: &str) -> axum::http::Request<Body> {
+    let body = json!({
+      "type": "event", "event_type": "message.received", "event_id": event_id,
+      "message": {"inbox_id": "triage@agentmail.to", "from": from, "to": ["triage@agentmail.to"],
+                  "subject": "Someone mentioned you", "html": "<p>A <b>mention</b></p>"},
+      "thread": {},
+    })
+    .to_string();
+    // Svix gives each webhook delivery attempt set its own id; the payload's
+    // event_id is what repeats.
+    let headers = crate::connectors::signature::sign(
+      "svix",
+      &format!("svix_{}", Uuid::now_v7()),
+      Utc::now().timestamp(),
+      body.as_bytes(),
+      b"agentmail-key",
+    );
+    delivery(app_id, "agentmail", headers, body)
+  }
+
+  async fn json_of(
+    router: &axum::Router,
+    request: axum::http::Request<Body>,
+  ) -> (axum::http::StatusCode, Value) {
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+      .await
+      .unwrap();
+    (
+      status,
+      serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+  }
+
+  /// Connectors end to end, against fake Composio and AgentMail APIs: a
+  /// deploy sets up their webhooks and the trigger, a signed delivery
+  /// starts a session on its connector's route, a redelivery and a
+  /// filtered event start none, a forged one is refused, and the app's
+  /// detail shows it all.
+  #[tokio::test]
+  async fn connectors_set_up_at_deploy_and_start_sessions() {
+    let Some(store) = test_pg::fresh_store().await else {
+      eprintln!("skipping: no test Postgres (initdb not on PATH)");
+      return;
+    };
+    let (fake, seen) = fake_sources().await;
+    let mut config = test_config();
+    config.connectors = crate::config::ConnectorConfig {
+      public_url: Some("https://sectr.example".into()),
+      composio_api_url: fake.clone(),
+      agentmail_api_url: fake,
+    };
+    let state = test_state_full(
+      &store,
+      Arc::new(crate::analytics::Analytics::disabled()),
+      config,
+    )
+    .await;
+    let registry = state.registry().clone();
+    let org = registry.create_org("test-org", "default").await.unwrap();
+    let toml = r#"
+      [app]
+      name = "triage"
+      [agent]
+      entry = "app:app"
+      [[connectors]]
+      name = "new-issues"
+      route = "/chat"
+      source = "composio"
+      trigger = "GITHUB_ISSUE_ADDED_EVENT"
+      user_id = "user-1"
+      config = { owner = "octo", repo = "demo" }
+      filter = { action = "opened" }
+      prompt = "Triage this issue."
+      [[connectors]]
+      name = "mentions"
+      route = "/triage"
+      source = "agentmail"
+      inbox = "triage@agentmail.to"
+      senders = ["alerts@example.com"]
+    "#;
+    let parsed = parse_sectr_toml(toml).unwrap();
+
+    // Without the sources' keys, setup stops at an error the answer carries.
+    let first = deploy(&state, org.id, &parsed, b"fake-tarball".to_vec())
+      .await
+      .unwrap();
+    let details: Vec<(&str, &str)> = first
+      .connectors
+      .iter()
+      .map(|c| (c.status.as_str(), c.detail.as_str()))
+      .collect();
+    assert_eq!(details.len(), 2);
+    assert!(
+      details[0].0 == "error" && details[0].1.contains("sectr secrets set COMPOSIO_API_KEY"),
+      "{details:?}"
+    );
+    assert!(
+      details[1].0 == "error" && details[1].1.contains("sectr secrets set AGENTMAIL_API_KEY"),
+      "{details:?}"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "no keys, no calls");
+
+    let app = registry
+      .find_app_by_slug(org.id, "triage")
+      .await
+      .unwrap()
+      .unwrap();
+    for name in ["COMPOSIO_API_KEY", "AGENTMAIL_API_KEY"] {
+      registry
+        .set_secret(
+          app.id,
+          name,
+          sectr_common::secret::Secret::new("key".to_owned()),
+        )
+        .await
+        .unwrap();
+    }
+    let second = deploy(&state, org.id, &parsed, b"fake-tarball".to_vec())
+      .await
+      .unwrap();
+    for c in &second.connectors {
+      assert_eq!(c.status, "ready", "{}: {}", c.name, c.detail);
+    }
+    {
+      let seen = seen.lock().unwrap();
+      let url = |source: &str| format!("https://sectr.example/connectors/{source}/{}", app.id);
+      assert_eq!(seen[0].0, "composio subscribe");
+      assert_eq!(seen[0].1["webhook_url"], url("composio"));
+      assert_eq!(seen[1].0, "GITHUB_ISSUE_ADDED_EVENT");
+      assert_eq!(
+        seen[1].1,
+        json!({"user_id": "user-1", "trigger_config": {"owner": "octo", "repo": "demo"}})
+      );
+      assert_eq!(seen[2].0, "agentmail webhook");
+      assert_eq!(
+        seen[2].1,
+        json!({"url": url("agentmail"), "event_types": ["message.received"], "inbox_ids": ["triage@agentmail.to"]})
+      );
+    }
+
+    // The build can't run here: stand in a serving deployment with the
+    // manifest a build would compose.
+    let imported = json!({"routes": [{"path": "/chat"}, {"path": "/triage"}]});
+    let manifest = compose_manifest(Some("img"), &imported, false, &parsed);
+    let serving = registry
+      .create_deployment(NewDeployment {
+        endpoint_url: None,
+        app_id: app.id,
+        version: 99,
+        manifest,
+      })
+      .await
+      .unwrap();
+    registry
+      .set_deployment_status(serving.id, DeploymentStatus::Active)
+      .await
+      .unwrap();
+    let router = http::router(state.clone());
+    let session_of = |body: &Value| -> Uuid {
+      body["session_id"]
+        .as_str()
+        .expect("a session")
+        .parse()
+        .unwrap()
+    };
+
+    // Composio: a new issue starts a session; a redelivery, a filtered
+    // event and a forgery don't.
+    let opened = json!({"action": "opened", "number": 7, "title": "Crash on start"});
+    let (status, body) = json_of(
+      &router,
+      composio_delivery(app.id, "msg_1", opened.clone(), "composio-secret"),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{body}");
+    let session = registry.get_session(session_of(&body)).await.unwrap();
+    assert_eq!((session.app_id, session.route.as_str()), (app.id, "/chat"));
+    let (_, body) = json_of(
+      &router,
+      composio_delivery(app.id, "msg_1", opened, "composio-secret"),
+    )
+    .await;
+    assert_eq!(body["duplicate"], "msg_1");
+    let closed = json!({"action": "closed", "number": 7});
+    let (_, body) = json_of(
+      &router,
+      composio_delivery(app.id, "msg_2", closed, "composio-secret"),
+    )
+    .await;
+    assert_eq!(body["filtered"], "new-issues");
+    let (status, _) = json_of(
+      &router,
+      composio_delivery(app.id, "msg_3", json!({}), "forged"),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
+
+    // AgentMail: an alert starts a session; its redelivery (same
+    // event_id, new svix-id) and another sender's mail don't.
+    let (status, body) = json_of(
+      &router,
+      mail_delivery(app.id, "ev_1", "Alerts <alerts@example.com>"),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{body}");
+    let session = registry.get_session(session_of(&body)).await.unwrap();
+    assert_eq!(session.route, "/triage");
+    let (_, body) = json_of(
+      &router,
+      mail_delivery(app.id, "ev_1", "Alerts <alerts@example.com>"),
+    )
+    .await;
+    assert_eq!(body["duplicate"], "ev_1");
+    let (_, body) = json_of(
+      &router,
+      mail_delivery(app.id, "ev_2", "Mallory <m@evil.example>"),
+    )
+    .await;
+    assert_eq!(body["filtered"], "mentions");
+
+    // The dashboard's view of it.
+    let platform = keys::mint(ApiKeyKind::Platform);
+    registry
+      .create_api_key(
+        org.id,
+        None,
+        ApiKeyKind::Platform,
+        "connectors test",
+        &keys::hash(&platform),
+      )
+      .await
+      .unwrap();
+    let request = axum::http::Request::builder()
+      .uri(format!("/apps/{}", app.id))
+      .header("Authorization", format!("Bearer {platform}"))
+      .body(Body::empty())
+      .unwrap();
+    let (status, detail) = json_of(&router, request).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    let summary: Vec<Value> = detail["connectors"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|c| {
+        json!([
+          c["name"],
+          c["source"],
+          c["route"],
+          c["watches"],
+          c["status"],
+          c["sessions"],
+          c["filtered"]
+        ])
+      })
+      .collect();
+    assert_eq!(
+      summary,
+      [
+        json!([
+          "new-issues",
+          "composio",
+          "/chat",
+          "GITHUB_ISSUE_ADDED_EVENT",
+          "ready",
+          1,
+          1
+        ]),
+        json!([
+          "mentions",
+          "agentmail",
+          "/triage",
+          "triage@agentmail.to",
+          "ready",
+          1,
+          1
+        ]),
+      ]
+    );
+    assert!(detail["connectors"][1]["last_event_at"].is_string());
   }
 }

@@ -16,6 +16,7 @@ pub mod auth;
 pub mod clerk;
 pub mod cli_login;
 pub mod config;
+pub mod connectors;
 pub mod deploy;
 pub mod dispatch;
 pub mod http;

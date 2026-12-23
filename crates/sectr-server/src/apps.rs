@@ -98,6 +98,17 @@ async fn compose_list(state: &AppState, org_id: Uuid, only: Option<Uuid>) -> Res
       None => (Vec::new(), None),
     };
 
+    // Connectors: the detail endpoint only (the dashboard's diagram), from
+    // the serving deployment's declarations, its setup and its deliveries.
+    let connectors = match (only, serving) {
+      (Some(_), Some(d)) => match connectors_for(registry.as_ref(), app.id, &d.manifest).await {
+        Ok(c) => Some(c),
+        Err(e) => return internal_error(e),
+      },
+      (Some(_), None) => Some(Vec::new()),
+      (None, _) => None,
+    };
+
     let dto = |d: &Deployment| DeploymentDto::new(d, Some(d.id) == active_id);
     let latest = deployments.first().map(dto);
 
@@ -112,6 +123,7 @@ async fn compose_list(state: &AppState, org_id: Uuid, only: Option<Uuid>) -> Res
       sessions_count: counts.get(&app.id).copied().unwrap_or(0),
       latest_deployment: latest,
       deployments: only.map(|_| deployments.iter().map(dto).collect()),
+      connectors,
     });
   }
 
@@ -124,6 +136,57 @@ async fn compose_list(state: &AppState, org_id: Uuid, only: Option<Uuid>) -> Res
     },
     None => Json(out).into_response(),
   }
+}
+
+/// One connector on the app's detail: what sectr.toml declares, how its
+/// setup went at the last deploy, and what its deliveries did.
+#[derive(Serialize)]
+struct ConnectorDto {
+  name: String,
+  route: String,
+  source: String,
+  /// What it watches: the Composio trigger, or the AgentMail inbox.
+  watches: String,
+  /// `ready`, `error`, or `pending` (declared, no setup stored).
+  status: String,
+  detail: String,
+  /// Deliveries that started a session, and that the filter dropped.
+  sessions: i64,
+  filtered: i64,
+  last_event_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+async fn connectors_for(
+  registry: &dyn sectr_common::registry::Registry,
+  app_id: Uuid,
+  manifest: &Value,
+) -> Result<Vec<ConnectorDto>, sectr_common::registry::RegistryError> {
+  let declared = crate::connectors::declared(manifest);
+  if declared.is_empty() {
+    return Ok(Vec::new());
+  }
+  let states = registry.list_connector_states(app_id).await?;
+  let activity = registry.connector_activity(app_id).await?;
+  Ok(
+    declared
+      .into_iter()
+      .map(|spec| {
+        let state = states.iter().find(|s| s.name == spec.name);
+        let seen = activity.iter().find(|a| a.connector == spec.name);
+        ConnectorDto {
+          status: state.map_or_else(|| "pending".to_owned(), |s| s.status.clone()),
+          detail: state.map(|s| s.detail.clone()).unwrap_or_default(),
+          sessions: seen.map_or(0, |a| a.sessions),
+          filtered: seen.map_or(0, |a| a.filtered),
+          last_event_at: seen.and_then(|a| a.last_received_at),
+          watches: spec.watches(),
+          name: spec.name,
+          route: spec.route,
+          source: spec.source,
+        }
+      })
+      .collect(),
+  )
 }
 
 /// `AppSummary`, and with `deployments` the detail endpoint's `AppDetail`.
@@ -142,6 +205,9 @@ struct AppSummary {
   latest_deployment: Option<DeploymentDto>,
   #[serde(skip_serializing_if = "Option::is_none")]
   deployments: Option<Vec<DeploymentDto>>,
+  /// The detail endpoint only.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  connectors: Option<Vec<ConnectorDto>>,
 }
 
 /// One route an app serves (`description` is always empty).
@@ -268,6 +334,7 @@ mod tests {
     );
     let config = ServerConfig {
       endpoints: Default::default(),
+      connectors: Default::default(),
       secrets_master_key: None,
       ..test_config()
     };
@@ -292,6 +359,7 @@ mod tests {
   fn test_config() -> ServerConfig {
     ServerConfig {
       endpoints: Default::default(),
+      connectors: Default::default(),
       pg_url: "postgres://unused".into(),
       bind_addr: "127.0.0.1:0".parse().unwrap(),
       secrets_master_key: None,

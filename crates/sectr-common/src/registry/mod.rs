@@ -274,6 +274,47 @@ pub struct SecretMeta {
   pub updated_at: Option<DateTime<Utc>>,
 }
 
+/// A connector's setup as of the app's last deploy (`connector_states`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectorState {
+  /// The connector's name in sectr.toml, unique within the app.
+  pub name: String,
+  /// Where its events come from (`composio`).
+  pub source: String,
+  /// The source's id for what Sectr set up for it (a Composio trigger
+  /// instance), once setup worked.
+  pub external_id: Option<String>,
+  /// [`ConnectorState::READY`] or [`ConnectorState::ERROR`].
+  pub status: String,
+  /// Why setup failed, or what was set up.
+  pub detail: String,
+  pub updated_at: DateTime<Utc>,
+}
+
+impl ConnectorState {
+  pub const READY: &'static str = "ready";
+  pub const ERROR: &'static str = "error";
+}
+
+/// Where a source delivers an app's events, and the secret it signs them
+/// with (`connector_webhooks`).
+#[derive(Debug, Clone)]
+pub struct ConnectorWebhook {
+  pub subscription_id: String,
+  pub secret: Secret,
+}
+
+/// One connector's recent deliveries, for the dashboard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectorActivity {
+  pub connector: String,
+  /// Deliveries that started a session.
+  pub sessions: i64,
+  /// Deliveries the connector's filter dropped.
+  pub filtered: i64,
+  pub last_received_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct App {
   pub id: Uuid,
@@ -688,4 +729,42 @@ pub trait Registry: Send + Sync {
   /// concurrent first calls all get the one that was stored. Only the ping
   /// task calls this, so a server with pings off never creates an id.
   async fn server_install_id(&self) -> Result<Uuid>;
+
+  // -- connectors ----------------------------------------------------------
+
+  /// Replace the app's connector states with `states` (a deploy's setup).
+  async fn set_connector_states(&self, app_id: AppId, states: &[ConnectorState]) -> Result<()>;
+  /// The app's connector states, by name.
+  async fn list_connector_states(&self, app_id: AppId) -> Result<Vec<ConnectorState>>;
+  /// Store (upsert) where `source` delivers the app's events and its
+  /// signing secret.
+  async fn set_connector_webhook(
+    &self,
+    app_id: AppId,
+    source: &str,
+    subscription_id: &str,
+    secret: Secret,
+  ) -> Result<()>;
+  /// Where `source` delivers the app's events, if set up. Like
+  /// [`Registry::resolve_secrets`], its secret is for verifying deliveries,
+  /// never for an HTTP answer.
+  async fn connector_webhook(
+    &self,
+    app_id: AppId,
+    source: &str,
+  ) -> Result<Option<ConnectorWebhook>>;
+  /// Record a delivery by the source's id for it. `false` = already
+  /// recorded (a redelivery), and nothing changed.
+  async fn record_connector_delivery(&self, app_id: AppId, delivery_id: &str) -> Result<bool>;
+  /// What came of a recorded delivery.
+  async fn set_connector_delivery_outcome(
+    &self,
+    app_id: AppId,
+    delivery_id: &str,
+    connector: Option<&str>,
+    outcome: &str,
+    session_id: Option<Uuid>,
+  ) -> Result<()>;
+  /// Each connector's deliveries so far.
+  async fn connector_activity(&self, app_id: AppId) -> Result<Vec<ConnectorActivity>>;
 }

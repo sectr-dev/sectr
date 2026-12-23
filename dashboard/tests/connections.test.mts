@@ -4,7 +4,9 @@ import { test } from "node:test";
 
 import {
   PHRASES,
+  connectorNode,
   deriveConnections,
+  triggerLabel,
   endpointUrlIn,
   healthFor,
   healthLine,
@@ -12,7 +14,7 @@ import {
   runsOnFor,
   wakeHint,
 } from "../src/lib/connections.ts";
-import type { App, Deployment } from "../src/lib/types.ts";
+import type { App, Connector, Deployment } from "../src/lib/types.ts";
 
 const LAMBDA = "https://abc.lambda-url.us-east-1.on.aws/";
 const RUN = "https://agent-xyz-uc.a.run.app/";
@@ -168,4 +170,57 @@ test("a failed wakes fetch says so instead of loading forever", () => {
   assert.equal(healthFor(null), null);
   assert.deepEqual(healthFor("error"), { tone: "muted", text: "Couldn't load recent wakes", failure: null });
   assert.equal(healthFor({ turns: 2, failed: 0, latest_failure: null })?.text, "Last 2 turns woke");
+});
+
+function connector(over: Partial<Connector> = {}): Connector {
+  return {
+    name: "new-issues",
+    route: "/chat",
+    source: "composio",
+    watches: "GITHUB_ISSUE_ADDED_EVENT",
+    status: "ready",
+    detail: "Composio trigger ti_1",
+    sessions: 0,
+    filtered: 0,
+    last_event_at: null,
+    ...over,
+  };
+}
+
+test("connectors sit on their route, next to its frontends", () => {
+  const project = {
+    ...app([deployment()], ["/chat", "/triage"]),
+    connectors: [
+      connector(),
+      connector({ name: "mentions", route: "/triage", source: "agentmail", watches: "triage@agentmail.to" }),
+      connector({ name: "stale", route: "/gone" }),
+    ],
+  };
+  const { connectors, agents } = deriveConnections(project, "https://api.sectr.dev", "server");
+  assert.deepEqual(
+    connectors.map((c) => [c.id, c.route, c.label, c.detail]),
+    [
+      ["connector:new-issues", "/chat", "GitHub · issue added", "via Composio · new-issues"],
+      ["connector:mentions", "/triage", "triage@agentmail.to", "Email via AgentMail · mentions"],
+      ["connector:stale", "/gone", "GitHub · issue added", "via Composio · stale"],
+    ],
+  );
+  // A route the deployment doesn't serve still gets its agent node.
+  assert.deepEqual(agents.map((a) => a.route), ["/chat", "/triage", "/gone"]);
+  // No connectors (the dev gateway): none drawn.
+  assert.deepEqual(deriveConnections(app([deployment()]), "https://api.sectr.dev", "server").connectors, []);
+});
+
+test("a connector's status line", () => {
+  assert.deepEqual(
+    [connectorNode(connector()).tone, connectorNode(connector()).status],
+    ["muted", "0 sessions"],
+  );
+  const busy = connectorNode(connector({ sessions: 3, filtered: 2, last_event_at: "2026-12-22T00:00:00Z" }));
+  assert.deepEqual([busy.tone, busy.status, busy.lastEventAt], ["ok", "3 sessions · 2 filtered", "2026-12-22T00:00:00Z"]);
+  const broken = connectorNode(connector({ status: "error", detail: "set the app secret COMPOSIO_API_KEY" }));
+  assert.deepEqual([broken.tone, broken.status], ["warn", "set the app secret COMPOSIO_API_KEY"]);
+  assert.equal(connectorNode(connector({ status: "pending" })).status, "Set up at the next deploy");
+  assert.equal(triggerLabel("SLACK_RECEIVE_MESSAGE"), "Slack · receive message");
+  assert.equal(triggerLabel("GMAIL_NEW_GMAIL_MESSAGE"), "Gmail · new gmail message");
 });

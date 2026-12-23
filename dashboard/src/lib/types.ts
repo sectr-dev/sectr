@@ -184,6 +184,24 @@ export interface App {
   sessions_count: number;
   latest_deployment: Deployment;
   deployments: Deployment[];
+  /** The serving deployment's connectors (outside services that start
+   *  sessions). Absent on the dev gateway and the apps list. */
+  connectors?: Connector[];
+}
+
+/** A connector on GET /apps/{id}: what sectr.toml declares, its setup at
+ *  the last deploy, and what its deliveries did. */
+export interface Connector {
+  name: string;
+  route: string;
+  source: "composio" | "agentmail" | string;
+  /** The Composio trigger slug, or the AgentMail inbox. */
+  watches: string;
+  status: "ready" | "error" | "pending" | string;
+  detail: string;
+  sessions: number;
+  filtered: number;
+  last_event_at: string | null;
 }
 
 export interface PendingApproval {
