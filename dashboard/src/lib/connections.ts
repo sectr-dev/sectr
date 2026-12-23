@@ -1,8 +1,9 @@
 /*
   The project's Connections view, as data: how users reach the agents
-  (frontends), the agents (one per route), and where they run (one Runs on
-  node, from the active deployment). Only real nodes: every frontend here
-  exists for every deployed route today.
+  (frontends), what else starts their sessions (connectors: outside
+  services, from sectr.toml), the agents (one per route), and where they
+  run (one Runs on node, from the active deployment). Only real nodes:
+  every frontend here exists for every deployed route today.
 
   Also the endpoint-deployment helpers the dashboard shares with the CLI:
   the platform-by-host rule and the hints for wake failures. Both key on the
@@ -11,7 +12,7 @@
   `node --test` loads it directly.
 */
 
-import type { App, Deployment, WakeSummary } from "./types";
+import type { App, Connector, Deployment, WakeSummary } from "./types";
 import { aguiUrl } from "./view.ts";
 
 /** The setup guide for running an agent on your own compute. */
@@ -121,6 +122,65 @@ export interface FrontendNode {
   route: string;
 }
 
+export type ConnectorKind = "composio" | "agentmail";
+
+export interface ConnectorNode {
+  id: string;
+  kind: ConnectorKind;
+  /** What it watches, for people: "GitHub · issue added", or the inbox. */
+  label: string;
+  /** Through what, and its name in sectr.toml. */
+  detail: string;
+  /** The agent (route) its sessions start on. */
+  route: string;
+  tone: "ok" | "warn" | "muted";
+  /** Its activity when set up; else what's wrong. */
+  status: string;
+  /** The setup's own words, for a tooltip. */
+  title: string;
+  lastEventAt: string | null;
+}
+
+/** Composio toolkits whose names aren't just capitalized. */
+const TOOLKIT_NAMES: Record<string, string> = {
+  GITHUB: "GitHub",
+  GITLAB: "GitLab",
+  GMAIL: "Gmail",
+  GOOGLECALENDAR: "Google Calendar",
+  GOOGLEDRIVE: "Google Drive",
+  HUBSPOT: "HubSpot",
+  CLICKUP: "ClickUp",
+};
+
+/** A Composio trigger slug for people: `GITHUB_ISSUE_ADDED_EVENT` →
+ *  "GitHub · issue added". */
+export function triggerLabel(slug: string): string {
+  const [toolkit = "", ...rest] = slug.replace(/_(EVENT|TRIGGER)$/, "").split("_");
+  const name = TOOLKIT_NAMES[toolkit] ?? toolkit.charAt(0) + toolkit.slice(1).toLowerCase();
+  return rest.length ? `${name} · ${rest.join(" ").toLowerCase()}` : name;
+}
+
+/** A connector as the diagram draws it. */
+export function connectorNode(c: Connector): ConnectorNode {
+  const kind: ConnectorKind = c.source === "agentmail" ? "agentmail" : "composio";
+  const base = {
+    id: `connector:${c.name}`,
+    kind,
+    label: kind === "agentmail" ? c.watches : triggerLabel(c.watches),
+    detail: `${kind === "agentmail" ? "Email via AgentMail" : "via Composio"} · ${c.name}`,
+    route: c.route,
+    title: c.detail,
+    lastEventAt: c.last_event_at,
+  };
+  if (c.status === "ready") {
+    const parts = [`${c.sessions} ${c.sessions === 1 ? "session" : "sessions"}`];
+    if (c.filtered > 0) parts.push(`${c.filtered} filtered`);
+    return { ...base, tone: c.sessions + c.filtered > 0 ? "ok" : "muted", status: parts.join(" · ") };
+  }
+  if (c.status === "error") return { ...base, tone: "warn", status: c.detail || "Setup failed" };
+  return { ...base, tone: "muted", status: "Set up at the next deploy" };
+}
+
 export interface AgentNode {
   route: string;
   description: string;
@@ -219,13 +279,14 @@ export function runsOnFor(app: App, mode: ConsoleMode): RunsOnNode {
 }
 
 /** The project's diagram: two frontends per route (the AG-UI endpoint, for
- *  a non-empty path, then Sectr's HTTP API), one agent per route, one Runs
- *  on node wired to every agent. `base` is the public server base. */
+ *  a non-empty path, then Sectr's HTTP API), the connectors on each route,
+ *  one agent per route, one Runs on node wired to every agent. `base` is
+ *  the public server base. */
 export function deriveConnections(
   app: App,
   base: string,
   mode: ConsoleMode,
-): { frontends: FrontendNode[]; agents: AgentNode[]; runsOn: RunsOnNode } {
+): { frontends: FrontendNode[]; connectors: ConnectorNode[]; agents: AgentNode[]; runsOn: RunsOnNode } {
   const frontends = app.routes.flatMap((r): FrontendNode[] => {
     const http: FrontendNode = {
       id: `http:${r.path}`,
@@ -247,9 +308,18 @@ export function deriveConnections(
         ]
       : [http];
   });
+  // A connector on a route the deployment doesn't serve still shows, on
+  // an agent node of its own: its sessions would fail, and that's worth
+  // seeing.
+  const connectors = (app.connectors ?? []).map(connectorNode);
+  const routes = app.routes.map((r) => ({ route: r.path, description: r.description }));
+  for (const c of connectors) {
+    if (!routes.some((r) => r.route === c.route)) routes.push({ route: c.route, description: "Not in this deployment" });
+  }
   return {
     frontends,
-    agents: app.routes.map((r) => ({ route: r.path, description: r.description })),
+    connectors,
+    agents: routes,
     runsOn: runsOnFor(app, mode),
   };
 }

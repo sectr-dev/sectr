@@ -4,9 +4,9 @@
 //! claim will use FOR UPDATE SKIP LOCKED).
 
 use super::{
-  ApiKey, ApiKeyKind, App, AppId, Deployment, DeploymentId, DeploymentStatus, Lease, LeaseCaps,
-  NewApp, NewDeployment, NewSession, Org, OrgId, Registry, RegistryError, Result, SecretMeta,
-  Session, SessionStatus,
+  ApiKey, ApiKeyKind, App, AppId, ConnectorActivity, ConnectorState, ConnectorWebhook, Deployment,
+  DeploymentId, DeploymentStatus, Lease, LeaseCaps, NewApp, NewDeployment, NewSession, Org, OrgId,
+  Registry, RegistryError, Result, SecretMeta, Session, SessionStatus,
 };
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -1044,6 +1044,170 @@ impl Registry for SqliteRegistry {
         .await?,
     )
   }
+  async fn set_connector_states(&self, app_id: AppId, states: &[ConnectorState]) -> Result<()> {
+    let mut tx = self.pool.begin().await?;
+    sqlx::query("DELETE FROM connector_states WHERE app_id = ?")
+      .bind(app_id)
+      .execute(&mut *tx)
+      .await?;
+    for state in states {
+      sqlx::query(
+        "INSERT INTO connector_states \
+             (app_id, name, source, external_id, status, detail, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(app_id)
+      .bind(&state.name)
+      .bind(&state.source)
+      .bind(&state.external_id)
+      .bind(&state.status)
+      .bind(&state.detail)
+      .bind(state.updated_at)
+      .execute(&mut *tx)
+      .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+  }
+
+  async fn list_connector_states(&self, app_id: AppId) -> Result<Vec<ConnectorState>> {
+    let rows: Vec<(
+      String,
+      String,
+      Option<String>,
+      String,
+      String,
+      DateTime<Utc>,
+    )> = sqlx::query_as(
+      "SELECT name, source, external_id, status, detail, updated_at FROM connector_states \
+           WHERE app_id = ? ORDER BY name",
+    )
+    .bind(app_id)
+    .fetch_all(&self.pool)
+    .await?;
+    Ok(
+      rows
+        .into_iter()
+        .map(
+          |(name, source, external_id, status, detail, updated_at)| ConnectorState {
+            name,
+            source,
+            external_id,
+            status,
+            detail,
+            updated_at,
+          },
+        )
+        .collect(),
+    )
+  }
+
+  async fn set_connector_webhook(
+    &self,
+    app_id: AppId,
+    source: &str,
+    subscription_id: &str,
+    secret: Secret,
+  ) -> Result<()> {
+    sqlx::query(
+      "INSERT INTO connector_webhooks (app_id, source, subscription_id, secret_encrypted, updated_at) \
+           VALUES (?, ?, ?, ?, ?) \
+           ON CONFLICT (app_id, source) DO UPDATE SET \
+           subscription_id = excluded.subscription_id, \
+           secret_encrypted = excluded.secret_encrypted, updated_at = excluded.updated_at",
+    )
+    .bind(app_id)
+    .bind(source)
+    .bind(subscription_id)
+    .bind(secret.expose())
+    .bind(Utc::now())
+    .execute(&self.pool)
+    .await?;
+    Ok(())
+  }
+
+  async fn connector_webhook(
+    &self,
+    app_id: AppId,
+    source: &str,
+  ) -> Result<Option<ConnectorWebhook>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+      "SELECT subscription_id, secret_encrypted FROM connector_webhooks \
+           WHERE app_id = ? AND source = ?",
+    )
+    .bind(app_id)
+    .bind(source)
+    .fetch_optional(&self.pool)
+    .await?;
+    Ok(row.map(|(subscription_id, secret)| ConnectorWebhook {
+      subscription_id,
+      secret: Secret::new(secret),
+    }))
+  }
+
+  async fn record_connector_delivery(&self, app_id: AppId, delivery_id: &str) -> Result<bool> {
+    let inserted = sqlx::query(
+      "INSERT INTO connector_deliveries (app_id, delivery_id, outcome, received_at) \
+           VALUES (?, ?, 'received', ?) \
+           ON CONFLICT (app_id, delivery_id) DO NOTHING",
+    )
+    .bind(app_id)
+    .bind(delivery_id)
+    .bind(Utc::now())
+    .execute(&self.pool)
+    .await?
+    .rows_affected();
+    Ok(inserted == 1)
+  }
+
+  async fn set_connector_delivery_outcome(
+    &self,
+    app_id: AppId,
+    delivery_id: &str,
+    connector: Option<&str>,
+    outcome: &str,
+    session_id: Option<Uuid>,
+  ) -> Result<()> {
+    sqlx::query(
+      "UPDATE connector_deliveries SET connector = ?, outcome = ?, session_id = ? \
+           WHERE app_id = ? AND delivery_id = ?",
+    )
+    .bind(connector)
+    .bind(outcome)
+    .bind(session_id)
+    .bind(app_id)
+    .bind(delivery_id)
+    .execute(&self.pool)
+    .await?;
+    Ok(())
+  }
+
+  async fn connector_activity(&self, app_id: AppId) -> Result<Vec<ConnectorActivity>> {
+    let rows: Vec<(String, i64, i64, Option<DateTime<Utc>>)> = sqlx::query_as(
+      "SELECT connector, \
+             sum(CASE WHEN outcome = 'session' THEN 1 ELSE 0 END), \
+             sum(CASE WHEN outcome = 'filtered' THEN 1 ELSE 0 END), \
+             max(received_at) \
+           FROM connector_deliveries WHERE app_id = ? AND connector IS NOT NULL \
+           GROUP BY connector ORDER BY connector",
+    )
+    .bind(app_id)
+    .fetch_all(&self.pool)
+    .await?;
+    Ok(
+      rows
+        .into_iter()
+        .map(
+          |(connector, sessions, filtered, last_received_at)| ConnectorActivity {
+            connector,
+            sessions,
+            filtered,
+            last_received_at,
+          },
+        )
+        .collect(),
+    )
+  }
 }
 
 /// `(live leases of app_id, live leases platform-wide)`, of one kind
@@ -1228,6 +1392,114 @@ mod tests {
       &registry, &journal, org.id,
     )
     .await;
+  }
+
+  #[tokio::test]
+  async fn connectors_round_trip() {
+    let (registry, _org, app, ..) = registry().await;
+    let state = |name: &str, status: &str| ConnectorState {
+      name: name.into(),
+      source: "composio".into(),
+      external_id: Some(format!("ti_{name}")),
+      status: status.into(),
+      detail: String::new(),
+      updated_at: Utc::now(),
+    };
+    registry
+      .set_connector_states(app.id, &[state("b", "ready"), state("a", "error")])
+      .await
+      .unwrap();
+    // A deploy replaces the whole set.
+    registry
+      .set_connector_states(app.id, &[state("c", "ready"), state("a", "ready")])
+      .await
+      .unwrap();
+    let names: Vec<_> = registry
+      .list_connector_states(app.id)
+      .await
+      .unwrap()
+      .into_iter()
+      .map(|s| (s.name, s.status))
+      .collect();
+    assert_eq!(
+      names,
+      [("a".into(), "ready".into()), ("c".into(), "ready".into())]
+    );
+
+    assert!(
+      registry
+        .connector_webhook(app.id, "composio")
+        .await
+        .unwrap()
+        .is_none()
+    );
+    for (sub, secret) in [("ws_1", "one"), ("ws_2", "two")] {
+      registry
+        .set_connector_webhook(app.id, "composio", sub, Secret::new(secret.to_owned()))
+        .await
+        .unwrap();
+    }
+    let hook = registry
+      .connector_webhook(app.id, "composio")
+      .await
+      .unwrap()
+      .unwrap();
+    assert_eq!(hook.subscription_id, "ws_2");
+    assert_eq!(hook.secret.expose(), "two");
+
+    assert!(
+      registry
+        .record_connector_delivery(app.id, "msg_1")
+        .await
+        .unwrap()
+    );
+    assert!(
+      !registry
+        .record_connector_delivery(app.id, "msg_1")
+        .await
+        .unwrap(),
+      "a redelivery"
+    );
+    assert!(
+      registry
+        .record_connector_delivery(app.id, "msg_2")
+        .await
+        .unwrap()
+    );
+    assert!(
+      registry
+        .record_connector_delivery(app.id, "msg_3")
+        .await
+        .unwrap()
+    );
+    let session = Uuid::now_v7();
+    registry
+      .set_connector_delivery_outcome(app.id, "msg_1", Some("a"), "session", Some(session))
+      .await
+      .unwrap();
+    registry
+      .set_connector_delivery_outcome(app.id, "msg_2", Some("a"), "filtered", None)
+      .await
+      .unwrap();
+    registry
+      .set_connector_delivery_outcome(app.id, "msg_3", None, "ignored", None)
+      .await
+      .unwrap();
+    let activity = registry.connector_activity(app.id).await.unwrap();
+    assert_eq!(
+      activity.len(),
+      1,
+      "unmatched deliveries count for no connector"
+    );
+    assert_eq!(
+      (
+        activity[0].connector.as_str(),
+        activity[0].sessions,
+        activity[0].filtered
+      ),
+      ("a", 1, 1)
+    );
+    assert!(activity[0].last_received_at.is_some());
   }
 
   #[tokio::test]

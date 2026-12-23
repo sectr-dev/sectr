@@ -3411,6 +3411,7 @@ dependencies = [
  "google-cloud-run-v2",
  "google-cloud-storage",
  "google-cloud-wkt",
+ "hmac 0.12.1",
  "http-body-util",
  "jsonwebtoken",
  "libc",

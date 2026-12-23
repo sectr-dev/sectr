@@ -234,6 +234,10 @@ pub struct ServerConfig {
   /// Endpoint deployments: agents on the customer's own serverless or
   /// containers, woken over HTTP per turn. See [`EndpointConfig`].
   pub endpoints: EndpointConfig,
+
+  /// Connectors: outside services starting sessions from their webhooks.
+  /// See [`ConnectorConfig`].
+  pub connectors: ConnectorConfig,
 }
 
 /// The image repository the default base image comes from. It's public, so
@@ -423,6 +427,67 @@ pub struct EndpointConfig {
   /// (`SECTR_ENDPOINT_TURN_TIMEOUT_SECS`, default 3600, Cloud Run's maximum
   /// request time).
   pub turn_timeout: std::time::Duration,
+}
+
+/// Connectors' settings. Connectors are on only when `public_url` is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectorConfig {
+  /// This server's HTTP API as reached from the public internet
+  /// (`SECTR_PUBLIC_URL`; hosted: `https://api.sectr.dev`): the base of the
+  /// URLs outside services deliver events to. Unset = the server doesn't
+  /// set up connectors.
+  pub public_url: Option<String>,
+  /// Composio's API (`SECTR_COMPOSIO_API_URL`, default
+  /// `https://backend.composio.dev`), for tests.
+  pub composio_api_url: String,
+  /// AgentMail's API (`SECTR_AGENTMAIL_API_URL`, default
+  /// `https://api.agentmail.to`), for tests.
+  pub agentmail_api_url: String,
+}
+
+impl Default for ConnectorConfig {
+  fn default() -> Self {
+    ConnectorConfig {
+      public_url: None,
+      composio_api_url: "https://backend.composio.dev".into(),
+      agentmail_api_url: "https://api.agentmail.to".into(),
+    }
+  }
+}
+
+impl ConnectorConfig {
+  /// Takes the raw values (not the environment) so it is unit-testable.
+  fn from_vars(
+    public_url: Option<&str>,
+    composio_api_url: Option<&str>,
+    agentmail_api_url: Option<&str>,
+  ) -> anyhow::Result<Self> {
+    fn set(v: Option<&str>) -> Option<&str> {
+      v.map(str::trim).filter(|v| !v.is_empty())
+    }
+    fn http_url(name: &str, url: &str) -> anyhow::Result<String> {
+      let parsed = reqwest::Url::parse(url)
+        .map_err(|e| anyhow::anyhow!("{name}={url:?} is not a URL: {e}"))?;
+      if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty)
+      {
+        anyhow::bail!("{name}={url:?} must be an http:// or https:// URL with a host");
+      }
+      Ok(url.trim_end_matches('/').to_owned())
+    }
+    Ok(ConnectorConfig {
+      public_url: set(public_url)
+        .map(|url| http_url("SECTR_PUBLIC_URL", url))
+        .transpose()?,
+      composio_api_url: match set(composio_api_url) {
+        Some(url) => http_url("SECTR_COMPOSIO_API_URL", url)?,
+        None => ConnectorConfig::default().composio_api_url,
+      },
+      agentmail_api_url: match set(agentmail_api_url) {
+        Some(url) => http_url("SECTR_AGENTMAIL_API_URL", url)?,
+        None => ConnectorConfig::default().agentmail_api_url,
+      },
+    })
+  }
 }
 
 impl Default for EndpointConfig {
@@ -723,6 +788,11 @@ impl ServerConfig {
         std::env::var("SECTR_ENDPOINT_TURN_TIMEOUT_SECS")
           .ok()
           .as_deref(),
+      )?,
+      connectors: ConnectorConfig::from_vars(
+        std::env::var("SECTR_PUBLIC_URL").ok().as_deref(),
+        std::env::var("SECTR_COMPOSIO_API_URL").ok().as_deref(),
+        std::env::var("SECTR_AGENTMAIL_API_URL").ok().as_deref(),
       )?,
     };
 

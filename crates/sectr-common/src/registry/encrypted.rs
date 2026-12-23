@@ -17,9 +17,9 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::{
-  ApiKey, ApiKeyKind, App, Deployment, DeploymentId, DeploymentStatus, Lease, LeaseCaps, NewApp,
-  NewDeployment, NewSession, Org, Registry, RegistryError, Result, SecretMeta, Session,
-  SessionStatus,
+  ApiKey, ApiKeyKind, App, ConnectorActivity, ConnectorState, ConnectorWebhook, Deployment,
+  DeploymentId, DeploymentStatus, Lease, LeaseCaps, NewApp, NewDeployment, NewSession, Org,
+  Registry, RegistryError, Result, SecretMeta, Session, SessionStatus,
 };
 use crate::secret::Secret;
 use crate::secret_cipher::SecretCipher;
@@ -199,6 +199,72 @@ impl Registry for EncryptedRegistry {
   }
   async fn server_install_id(&self) -> Result<Uuid> {
     self.inner.server_install_id().await
+  }
+
+  // Connector webhook secrets are sealed like app secrets.
+  async fn set_connector_webhook(
+    &self,
+    app_id: Uuid,
+    source: &str,
+    subscription_id: &str,
+    secret: Secret,
+  ) -> Result<()> {
+    let encrypted = self.cipher.encrypt(secret.expose()).map_err(cipher_error)?;
+    self
+      .inner
+      .set_connector_webhook(app_id, source, subscription_id, Secret::new(encrypted))
+      .await
+  }
+
+  async fn connector_webhook(
+    &self,
+    app_id: Uuid,
+    source: &str,
+  ) -> Result<Option<ConnectorWebhook>> {
+    let Some(stored) = self.inner.connector_webhook(app_id, source).await? else {
+      return Ok(None);
+    };
+    let secret = self
+      .cipher
+      .decrypt(stored.secret.expose())
+      .map_err(cipher_error)?;
+    Ok(Some(ConnectorWebhook {
+      subscription_id: stored.subscription_id,
+      secret,
+    }))
+  }
+
+  async fn set_connector_states(&self, app_id: Uuid, states: &[ConnectorState]) -> Result<()> {
+    self.inner.set_connector_states(app_id, states).await
+  }
+
+  async fn list_connector_states(&self, app_id: Uuid) -> Result<Vec<ConnectorState>> {
+    self.inner.list_connector_states(app_id).await
+  }
+
+  async fn record_connector_delivery(&self, app_id: Uuid, delivery_id: &str) -> Result<bool> {
+    self
+      .inner
+      .record_connector_delivery(app_id, delivery_id)
+      .await
+  }
+
+  async fn set_connector_delivery_outcome(
+    &self,
+    app_id: Uuid,
+    delivery_id: &str,
+    connector: Option<&str>,
+    outcome: &str,
+    session_id: Option<Uuid>,
+  ) -> Result<()> {
+    self
+      .inner
+      .set_connector_delivery_outcome(app_id, delivery_id, connector, outcome, session_id)
+      .await
+  }
+
+  async fn connector_activity(&self, app_id: Uuid) -> Result<Vec<ConnectorActivity>> {
+    self.inner.connector_activity(app_id).await
   }
   async fn create_user_token(
     &self,

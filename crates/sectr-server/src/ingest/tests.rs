@@ -51,6 +51,7 @@ struct World {
 fn test_config(lease_ttl_secs: u64) -> crate::config::ServerConfig {
   crate::config::ServerConfig {
     endpoints: Default::default(),
+    connectors: Default::default(),
     pg_url: "postgres://unused".into(),
     bind_addr: "127.0.0.1:0".parse().unwrap(),
     secrets_master_key: None,

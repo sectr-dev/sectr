@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Bot, Globe } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Bot, Globe, Mail, Webhook } from "lucide-react";
 import { aguiBase, ConnectFrontendDialog } from "@/components/connect-frontend-menu";
 import { AgUiIcon } from "@/components/framework-icons";
 import { LogoMark } from "@/components/logo";
@@ -11,20 +11,24 @@ import {
   API_REFERENCE,
   deriveConnections,
   hostOf,
+  type ConnectorKind,
+  type ConnectorNode,
   type ConsoleMode,
   type FrontendKind,
   type HealthLine,
   type RunsOnKind,
 } from "@/lib/connections";
+import { formatRelative } from "@/lib/events";
 import type { App } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /*
   The connections wire diagram, on a dotted canvas: where the agents run on
   the left, one node per agent in the middle, and the frontends (how users
-  reach an agent) on the right, joined by orthogonal wires. Every agent runs
-  on the project's active deployment, so the Runs on node is wired to all of
-  them; one frontend serves exactly one agent.
+  reach an agent) and the connectors (outside services that start its
+  sessions) on the right, joined by orthogonal wires. Every agent runs on
+  the project's active deployment, so the Runs on node is wired to all of
+  them; one frontend or connector serves exactly one agent.
 
   One grid row per agent holds the agent and its frontends, so each agent
   sits level with what reaches it; the Runs on node spans every row. Wires
@@ -36,6 +40,11 @@ import { cn } from "@/lib/utils";
 const FRONTEND_ICON: Record<FrontendKind, React.ComponentType<{ className?: string }>> = {
   http: Globe,
   "ag-ui": AgUiIcon,
+};
+
+const CONNECTOR_ICON: Record<ConnectorKind, React.ComponentType<{ className?: string }>> = {
+  composio: Webhook,
+  agentmail: Mail,
 };
 
 interface Edge {
@@ -88,7 +97,7 @@ export function ConnectionsDiagram({
   health: HealthLine | null;
 }) {
   const base = aguiBase();
-  const { frontends, agents, runsOn } = useMemo(
+  const { frontends, connectors, agents, runsOn } = useMemo(
     () => deriveConnections(app, base, mode),
     [app, base, mode],
   );
@@ -133,8 +142,9 @@ export function ConnectionsDiagram({
     };
     if (wired) for (const agent of agents) wire([RUNS_ON_KEY, agentKey(agent.route)], agent.route);
     for (const fe of frontends) wire([agentKey(fe.route), `fe:${fe.id}`], fe.route);
+    for (const c of connectors) wire([agentKey(c.route), c.id], c.route);
     setEdges(next);
-  }, [frontends, agents, wired, nodes]);
+  }, [frontends, connectors, agents, wired, nodes]);
 
   // Remeasure when the canvas or any node resizes (a node grows when its
   // health line loads). The observer fires once on observe, so this also
@@ -157,14 +167,17 @@ export function ConnectionsDiagram({
     onMouseLeave: () => setHovered(null),
   });
 
-  // Hovering a node lights the whole path through it: a frontend's wire
-  // and its agent's wire to the Runs on node, all of an agent's wires, or
-  // everything for the Runs on node.
-  const frontendRoute = new Map(frontends.map((f) => [`fe:${f.id}`, f.route]));
+  // Hovering a node lights the whole path through it: a frontend's or
+  // connector's wire and its agent's wire to the Runs on node, all of an
+  // agent's wires, or everything for the Runs on node.
+  const leafRoute = new Map([
+    ...frontends.map((f) => [`fe:${f.id}`, f.route] as const),
+    ...connectors.map((c) => [c.id, c.route] as const),
+  ]);
   const wireLit = (e: Edge) => {
     if (hovered == null) return false;
     if (hovered === RUNS_ON_KEY || hovered === agentKey(e.route)) return true;
-    return frontendRoute.get(hovered) === e.route && (e.ends[1] === hovered || e.ends[0] === RUNS_ON_KEY);
+    return leafRoute.get(hovered) === e.route && (e.ends[1] === hovered || e.ends[0] === RUNS_ON_KEY);
   };
   const litNodes = new Set<string>(hovered ? [hovered] : []);
   for (const e of edges) if (wireLit(e)) e.ends.forEach((k) => litNodes.add(k));
@@ -241,7 +254,9 @@ export function ConnectionsDiagram({
         </div>
 
         <ColumnLabel className="mt-3 @3xl:col-start-2 @3xl:mt-0">Agents</ColumnLabel>
-        <ColumnLabel className="hidden @3xl:col-start-3 @3xl:block">Frontend APIs</ColumnLabel>
+        <ColumnLabel className="hidden @3xl:col-start-3 @3xl:block">
+          {connectors.length ? "Frontends and connectors" : "Frontend APIs"}
+        </ColumnLabel>
 
         {agents.length === 0 && (
           <p className="text-xs text-muted-foreground @3xl:col-start-2 @3xl:row-start-2 @3xl:self-center">
@@ -346,6 +361,17 @@ export function ConnectionsDiagram({
                     </div>
                   );
                 })}
+              {connectors
+                .filter((c) => c.route === agent.route)
+                .map((c) => (
+                  <ConnectorBox
+                    key={c.id}
+                    node={c}
+                    ref={setNodeRef(c.id)}
+                    hover={hoverProps(c.id)}
+                    className={nodeClass(c.id)}
+                  />
+                ))}
             </div>,
           ];
         })}
@@ -357,6 +383,55 @@ export function ConnectionsDiagram({
         onOpenChange={(open) => !open && setConnectRoute(null)}
         route={connectRoute ?? undefined}
       />
+    </div>
+  );
+}
+
+/** A connector: what it watches, through what, and its activity (or what
+ *  went wrong setting it up). */
+function ConnectorBox({
+  node,
+  ref,
+  hover,
+  className,
+}: {
+  node: ConnectorNode;
+  ref: (el: HTMLElement | null) => void;
+  hover: { onMouseEnter: () => void; onMouseLeave: () => void };
+  className: string;
+}) {
+  const Icon = CONNECTOR_ICON[node.kind];
+  const last = node.tone !== "warn" && node.lastEventAt ? ` · last ${formatRelative(node.lastEventAt)}` : "";
+  return (
+    <div ref={ref} {...hover} className={className} title={node.title}>
+      <div className="flex items-center gap-2.5">
+        <NodeIcon>
+          <Icon className="size-3.5" />
+        </NodeIcon>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-medium leading-tight">{node.label}</div>
+          <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{node.detail}</div>
+        </div>
+      </div>
+      <div className="mt-2.5 flex items-center gap-1.5 border-t border-border pt-2 text-[11px]">
+        <span
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            node.tone === "ok" && "bg-success",
+            node.tone === "warn" && "bg-warning",
+            node.tone === "muted" && "bg-faint-foreground/60",
+          )}
+        />
+        <span
+          className={cn(
+            "line-clamp-2",
+            node.tone === "warn" ? "text-warning" : "text-muted-foreground",
+          )}
+        >
+          {node.status}
+          {last}
+        </span>
+      </div>
     </div>
   );
 }

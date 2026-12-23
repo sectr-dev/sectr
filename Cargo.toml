@@ -100,6 +100,8 @@ toml = "0.8"
 flate2 = "1"
 sha2 = "0.10"
 base64 = "0.22"
+# Connector webhook signatures (HMAC-SHA256). 0.12 is already in the lock.
+hmac = "0.12"
 # Clerk session-JWT verification. Same 11.x already in the lock
 # via google-cloud-auth; `aws_lc_rs` keeps it on that crypto stack.
 jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs", "use_pem"] }
